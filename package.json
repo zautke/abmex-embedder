@@ -40,14 +40,15 @@
     }
   },
   "scripts": {
-    "build": "tsup",
+    "build": "tsup && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build"
   },
   "peerDependencies": {
     "pg": ">=8",
-    "react": ">=18"
+    "react": ">=18",
+    "@abmex/ui-v2": "*"
   },
   "peerDependenciesMeta": {
     "pg": {
@@ -55,12 +56,16 @@
     },
     "react": {
       "optional": true
+    },
+    "@abmex/ui-v2": {
+      "optional": true
     }
   },
   "dependencies": {
     "js-tiktoken": "^1.0.21"
   },
   "devDependencies": {
+    "@abmex/ui-v2": "link:../abmex-ui-v2/packages/ui-v2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
@@ -73,5 +78,6 @@
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "packageManager": "pnpm@12.26.0"
 }

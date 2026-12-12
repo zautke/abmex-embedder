@@ -8,7 +8,7 @@ export default defineConfig({
     'eval/index': 'src/eval/index.ts',
   },
   format: ['esm', 'cjs'],
-  dts: true,
+  dts: false, // declarations come from tsc (tsconfig.build.json): tsup 9 dts fails under TypeScript 7
   clean: true,
   sourcemap: true,
   external: ['pg', 'react', 'react-dom', 'react/jsx-runtime', /^@abmex\/ui-v2/],

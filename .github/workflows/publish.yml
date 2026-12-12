@@ -1,0 +1,86 @@
+name: publish-to-npm
+
+# -------------------------------------------------------------------
+# npm OIDC trusted publishing for @abmex/embedder, on a GitHub release.
+# Adapted from zautke/abmex-design-system's publish.yml for a single-package repo.
+#
+# One-time setup on npmjs.com (npm only accepts a trusted publisher for a package
+# that already exists, so the first 0.1.0 publish is a manual bootstrap):
+#   1. https://www.npmjs.com/package/@abmex/embedder/access
+#   2. Under "Trusted Publisher", choose "GitHub Actions" and fill in:
+#        Organization or user: zautke
+#        Repository:           abmex-embedder
+#        Workflow filename:    publish.yml
+#        Allowed actions:      npm publish
+#   3. (Recommended) Require two-factor authentication and disallow tokens.
+#   CLI equivalent (npm 11.19.1 or later, account 2FA required):
+#     npm trust github @abmex/embedder --file publish.yml \
+#       --repo zautke/abmex-embedder --allow-publish
+#
+# No NPM_TOKEN secret is needed: OIDC handles authentication. Provenance is
+# automatic while the repository is public; do not pass --provenance otherwise.
+# The pnpm version comes from the "packageManager" field in package.json.
+# -------------------------------------------------------------------
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  id-token: write   # OIDC token for trusted publishing
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          cache: 'pnpm'
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Report toolchain
+        run: echo "node $(node --version) / npm $(npm --version) / pnpm $(pnpm --version)"
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      # The release tag must name the version being published (v0.1.0 for 0.1.0).
+      # A plain MAJOR.MINOR.PATCH goes under "latest"; a prerelease x.y.z-label.N goes
+      # under the dist-tag "label", so it can never become what `npm install` picks.
+      - name: Check tag and resolve dist-tag
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [ "$TAG_VERSION" != "$VERSION" ]; then
+            echo "::error::release tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
+          fi
+          PRE="${VERSION#*-}"
+          if [ "$PRE" = "$VERSION" ]; then TAG=latest; else TAG="${PRE%%.*}"; fi
+          echo "DIST_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "Version $VERSION -> dist-tag $TAG"
+
+      # OIDC trusted publishing: clear token variables so none is used.
+      - name: Publish to npm (OIDC)
+        run: |
+          unset NODE_AUTH_TOKEN NPM_TOKEN NPM_CONFIG_USERCONFIG
+          pnpm publish --no-git-checks --access public --tag "$DIST_TAG"
