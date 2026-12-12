@@ -117,3 +117,23 @@ File layout inside the package, event field names, test split.
 ## Open, owner = user
 - First npm publish of `@abmex/embedder` (login needed once; trusted publishing after).
 - `@abmex/ui-v2` publication timing.
+
+## Amendment 2026-12-12 — audit recommendations folded in (contract: `src/types.ts`)
+The chatgpt-index audits (kb `projects/abmex-embedder/audits/`) showed the failure this
+package must make impossible: vectors from different models or settings mixing silently.
+`src/types.ts` is now the frozen contract and supersedes the sketches above where they differ.
+
+- **Space (R1).** `EmbeddingSpace` carries provider, model, width, chunk settings, prefixes
+  and context id, with a sha256 `fingerprint`. Every sink call and query-cache entry is scoped by it.
+- **Content hash and replace (R2).** `ChunkKey` includes `contentHash`. `VectorSink.write`
+  replaces a row whose content changed and reports real `inserted`/`conflicts`; `delete` is required.
+- **Model contract (R3, R4).** `EmbedResult` is defined; `health()` is optional;
+  `fromAiSdk(model, {dimensions, prefixes, maxInputTokens})`. Models declare `maxInputTokens`,
+  tokenizer, native width, Matryoshka widths and `normalized`; over-long input is an error, never truncated.
+  Zero-padding is a Postgres sink option, not a model behaviour.
+- **Prefixes and cache (R5).** The model applies its prefixes by `kind`; the query cache is
+  keyed by space fingerprint, kind and text.
+- **Retries and batching.** Backoff with jitter honours `Retry-After`; optional token-budget batching;
+  vector statistics on every batch event.
+- **chatgpt-index (R6).** It must migrate its table (model in the unique key, content hash,
+  space-filtered queries) before adopting; that is a separate PR in that repo.
