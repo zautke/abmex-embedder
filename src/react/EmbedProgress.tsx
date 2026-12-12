@@ -160,6 +160,8 @@ export function EmbedProgress({ client, runId, expectedChunks, onDone, now = Dat
           <dd>{n(report.inserted)}</dd>
           <dt>Conflicts</dt>
           <dd>{n(report.conflicts)}</dd>
+          <dt>Stale rows removed</dt>
+          <dd>{n(report.removed)}</dd>
           <dt>Failed batches</dt>
           <dd>{n(report.failedBatches)}</dd>
           <dt>Failed chunks</dt>

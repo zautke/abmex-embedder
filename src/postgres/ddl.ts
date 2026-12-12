@@ -1,19 +1,12 @@
 import type { EmbeddingSpace } from '../types';
-import { quoteIdent, resolveTable, type PostgresTableConfig } from './sink';
+import { keyType, quoteIdent, resolveTable, type KeyColumnType, type PostgresTableConfig } from './sink';
 
-/** Column types allowed for the scope and item columns. */
-export type KeyColumnType = 'text' | 'uuid' | 'bigint' | 'integer';
-const KEY_TYPES: readonly KeyColumnType[] = ['text', 'uuid', 'bigint', 'integer'];
-
-function keyType(name: string, t: KeyColumnType | undefined): KeyColumnType {
-  const v = t ?? 'text';
-  if (!KEY_TYPES.includes(v)) throw new Error(`${name} must be one of ${KEY_TYPES.join(', ')}, got ${JSON.stringify(t)}`);
-  return v;
-}
+export type { KeyColumnType };
 
 /**
- * SQL for a table that satisfies `postgresSink(config)`. The host app decides whether and
- * when to run it. Needs the pgvector extension (`CREATE EXTENSION vector`), which this
+ * SQL for a table that satisfies `postgresSink(config)`. The item column takes
+ * `options.itemType`, else `config.itemType` (keep them equal: the sink compares ids
+ * in `config.itemType`). The host app decides whether and when to run it. Needs the pgvector extension (`CREATE EXTENSION vector`), which this
  * statement does not create.
  */
 export function createTableSql(
@@ -23,7 +16,7 @@ export function createTableSql(
   const t = resolveTable(config);
   const lines = [
     `${t.scope} ${keyType('scopeType', options.scopeType)} NOT NULL`,
-    `${t.item} ${keyType('itemType', options.itemType)} NOT NULL`,
+    `${t.item} ${options.itemType === undefined ? t.itemType : keyType('itemType', options.itemType)} NOT NULL`,
     `${t.chunkIndex} integer NOT NULL CHECK (${t.chunkIndex} >= 0)`,
     `${t.contentHash} text NOT NULL`,
     `${t.text} text NOT NULL`,

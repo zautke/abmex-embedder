@@ -50,6 +50,7 @@ export function embedReport(over: Partial<EmbedReport> = {}): EmbedReport {
     embedded: 1000,
     inserted: 1000,
     conflicts: 0,
+    removed: 0,
     failedBatches: 0,
     failedChunks: 0,
     tokens: 480000,
@@ -92,4 +93,16 @@ export function makeFakeClient(over: { estimate?: EstimateReport; withCancel?: b
   } as FakeClient;
   if (over.withCancel === false) delete (client as { cancel?: unknown }).cancel;
   return client;
+}
+
+/**
+ * Run axe-core over a rendered subtree and fail with a readable list of violations.
+ * color-contrast needs real layout and styles, which jsdom does not have: it is checked in a browser, not here.
+ * `region` is a page-level rule that does not apply to a component.
+ */
+export async function expectNoAxeViolations(node: Element): Promise<void> {
+  const axe = (await import('axe-core')).default;
+  const { violations } = await axe.run(node, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+  const report = violations.map((v) => `${v.id} (${v.impact}): ${v.help}\n${v.nodes.map((n) => `  ${n.html}`).join('\n')}`).join('\n');
+  if (violations.length > 0) throw new Error(`axe found ${violations.length} violation(s):\n${report}`);
 }

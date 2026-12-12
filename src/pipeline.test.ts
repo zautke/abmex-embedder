@@ -57,6 +57,75 @@ describe('embed', () => {
     expect(sink.rows(again.space).find((r) => r.itemId === 'i1')!.text).toBe('edited');
   });
 
+  describe('stale tail rows when an item shrinks', () => {
+    const chunk = { maxTokens: 4, overlap: 0 };
+    const words = (n: number, w = 'word') => Array.from({ length: n }, () => w).join(' ');
+    const ids = (rows: { itemId: string; chunkIndex: number }[]) => rows.map((r) => `${r.itemId}#${r.chunkIndex}`);
+
+    it('removes the old tail (5 chunks -> 2), keeping other items and other spaces', async () => {
+      const sink = memorySink();
+      const model = fakeModel();
+      const other = fakeModel({ modelId: 'other' });
+      const first = await embed({ source: [{ id: 'a', text: words(20) }, { id: 'b', text: words(20) }], model, sink, chunk });
+      const otherRun = await embed({ source: [{ id: 'a', text: words(20) }], model: other, sink, chunk });
+      expect(first.chunks).toBe(10);
+      const events: EmbedEvent[] = [];
+      const second = await embed({ source: [{ id: 'a', text: words(8, 'edit') }], model, sink, chunk, onEvent: (e) => events.push(e) });
+      expect(second.chunks).toBe(2);
+      expect(first.removed).toBe(0);
+      expect(second.removed).toBe(3);
+      expect(events.filter((e) => e.type === 'truncate.ok')).toEqual([{ type: 'truncate.ok', itemId: 'a', fromChunkIndex: 2, removed: 3 }]);
+      expect(ids(sink.rows(second.space))).toEqual(['a#0', 'a#1', 'b#0', 'b#1', 'b#2', 'b#3', 'b#4']);
+      expect(sink.rows(second.space).filter((r) => r.itemId === 'a').every((r) => r.text.trim().startsWith('edit'))).toBe(true);
+      expect(sink.rows(otherRun.space)).toHaveLength(5);
+    });
+
+    it('an item that becomes empty loses all its rows', async () => {
+      const sink = memorySink();
+      const model = fakeModel();
+      await embed({ source: [{ id: 'a', text: words(12) }], model, sink, chunk });
+      const r = await embed({ source: [{ id: 'a', text: '   ' }], model, sink, chunk });
+      expect(sink.rows(r.space)).toEqual([]);
+    });
+
+    it('negative: a failed re-embed leaves the old leading rows, never no rows', async () => {
+      const sink = memorySink();
+      await embed({ source: [{ id: 'a', text: words(20) }], model: fakeModel(), sink, chunk });
+      const failing = fakeModel({ script: [http(400)] });
+      const r = await embed({ source: [{ id: 'a', text: words(8, 'edit') }], model: failing, sink, chunk, retry: fast });
+      expect(r.failedBatches).toBe(1);
+      const rows = sink.rows(r.space);
+      expect(ids(rows)).toEqual(['a#0', 'a#1']);
+      expect(rows.every((x) => x.text.trim().startsWith('word'))).toBe(true);
+    });
+
+    it('calls truncate once per item with its new chunk count, before embedding it', async () => {
+      const inner = memorySink();
+      const log: string[] = [];
+      const sink: VectorSink = {
+        ...inner,
+        truncate: async (s, id, from) => (log.push(`truncate ${id} ${from}`), inner.truncate(s, id, from)),
+      };
+      const model = fakeModel();
+      const spy = { ...model, embed: (t: string[], o?: Parameters<typeof model.embed>[1]) => (log.push(`embed ${t.length}`), model.embed(t, o)) };
+      await embed({ source: [{ id: 'x', text: words(8) }, { id: 'y', text: '' }], model: spy, sink, chunk });
+      expect(log).toEqual(['truncate x 2', 'truncate y 0', 'embed 2']);
+    });
+
+    it('negative: a truncate failure rejects the run', async () => {
+      const sink: VectorSink = { ...memorySink(), truncate: async () => { throw new Error('db down'); } };
+      await expect(embed({ source: items(2), model: fakeModel(), sink })).rejects.toThrow('db down');
+    });
+
+    it('an aborted run truncates nothing', async () => {
+      const inner = memorySink();
+      let truncates = 0;
+      const sink: VectorSink = { ...inner, truncate: async (...a) => (truncates++, inner.truncate(...a)) };
+      await embed({ source: items(3), model: fakeModel(), sink, signal: AbortSignal.abort() });
+      expect(truncates).toBe(0);
+    });
+  });
+
   it('splits long items into chunks with their own keys', async () => {
     const sink = memorySink();
     const r = await embed({ source: [{ id: 'long', text: 'word '.repeat(1200) }], model: fakeModel(), sink, chunk: { maxTokens: 256, overlap: 32 } });
@@ -106,13 +175,38 @@ describe('embed', () => {
 
   it('negative: a failed batch is counted and reported, and the run continues', async () => {
     const events: EmbedEvent[] = [];
-    const model = fakeModel({ maxBatch: 2, script: [http(400, { truncation: true })] });
+    const model = fakeModel({ maxBatch: 2, script: [http(400)] });
     const sink = memorySink();
     const r = await embed({ source: items(4), model, sink, retry: fast, onEvent: (e) => events.push(e) });
-    expect(model.calls).toHaveLength(2); // truncation is never retried
-    expect(r).toMatchObject({ failedBatches: 1, failedChunks: 2, embedded: 2, inserted: 2, failures: { truncation: 1 } });
-    expect(events.find((e) => e.type === 'batch.error')).toMatchObject({ batch: 1, chunks: 2, failure: 'truncation', httpStatus: 400 });
+    expect(model.calls).toHaveLength(2); // client errors are never retried
+    expect(r).toMatchObject({ failedBatches: 1, failedChunks: 2, embedded: 2, inserted: 2, failures: { client: 1 } });
+    expect(events.find((e) => e.type === 'batch.error')).toMatchObject({ batch: 1, chunks: 2, failure: 'client', httpStatus: 400 });
     expect(sink.rows(r.space).map((x) => x.itemId)).toEqual(['i2', 'i3']);
+  });
+
+  it('negative: one over-long chunk is isolated by splitting; only it is reported failed', async () => {
+    const events: EmbedEvent[] = [];
+    const tooLong = () => new EmbedError('input too long', { httpStatus: 400, retries: 0, truncation: true });
+    const model = fakeModel({ maxBatch: 8, rejectText: (t) => (t === 'item number 5' ? tooLong() : null) });
+    const sink = memorySink();
+    const r = await embed({ source: items(8), model, sink, retry: fast, onEvent: (e) => events.push(e) });
+    expect(r).toMatchObject({ chunks: 8, embedded: 7, inserted: 7, failedBatches: 1, failedChunks: 1, failures: { truncation: 1 } });
+    expect(sink.rows(r.space).map((x) => x.itemId)).toEqual(['i0', 'i1', 'i2', 'i3', 'i4', 'i6', 'i7']);
+    const errors = events.filter((e) => e.type === 'batch.error');
+    expect(errors).toEqual([{ type: 'batch.error', batch: 1, chunks: 1, failure: 'truncation', message: 'input too long', httpStatus: 400 }]);
+    // 8 bad -> 4 ok + 4 bad -> (2 bad -> 1 ok + 1 bad) + 2 ok: 7 calls; item 5 is sent 4 times.
+    expect(model.calls.map((c) => c.texts.length)).toEqual([8, 4, 4, 2, 1, 1, 2]);
+    // Every split reports under the original batch number, and the ok parts sum to the batch.
+    const oks = events.filter((e) => e.type === 'batch.ok');
+    expect(oks.every((e) => e.batch === 1)).toBe(true);
+    expect(oks.reduce((n, e) => n + (e as { chunks: number }).chunks, 0)).toBe(7);
+  });
+
+  it('negative: a single-chunk truncation fails without splitting', async () => {
+    const model = fakeModel({ script: [http(400, { truncation: true })] });
+    const r = await embed({ source: items(1), model, sink: memorySink(), retry: fast });
+    expect(model.calls).toHaveLength(1);
+    expect(r).toMatchObject({ failedBatches: 1, failedChunks: 1, failures: { truncation: 1 } });
   });
 
   it('negative: exhausted retries fail the batch with its class', async () => {
@@ -122,15 +216,18 @@ describe('embed', () => {
   });
 
   it.each([
-    ['width', () => [[1, 2, 3]]],
-    ['count', () => [] as number[][]],
-    ['non-finite', () => [[1, NaN, 0, 0]]],
-  ])('negative: a %s mismatch fails the batch as width and writes nothing', async (_, vectors) => {
+    ['width', () => [[1, 2, 3]], 'width'],
+    ['count', () => [] as number[][], 'width'],
+    ['missing vector', () => [null as unknown as number[]], 'width'],
+    ['NaN', () => [[1, NaN, 0, 0]], 'non_finite'],
+    ['Infinity', () => [[1, -Infinity, 0, 0]], 'non_finite'],
+    ['non-number', () => [[1, '0.5' as unknown as number, 0, 0]], 'non_finite'],
+  ])('negative: a %s result fails the batch once, unretried, and writes nothing', async (_, vectors, failure) => {
     const model = fakeModel({ vectors });
     const sink = memorySink();
     const r = await embed({ source: items(1), model, sink, retry: fast });
     expect(model.calls).toHaveLength(1);
-    expect(r).toMatchObject({ failedBatches: 1, failures: { width: 1 }, inserted: 0 });
+    expect(r).toMatchObject({ failedBatches: 1, failures: { [failure]: 1 }, inserted: 0 });
     expect(sink.rows(r.space)).toEqual([]);
   });
 

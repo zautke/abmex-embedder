@@ -5,6 +5,8 @@
  * queries cost one upstream call); a rejected promise is evicted, so failures are
  * never cached. Callers always receive their own copy of the vector.
  */
+import { classifyFailure } from './failureClass';
+import { canonicalJson } from './space';
 import type { EmbedKind, EmbeddingModel, EmbeddingSpace } from './types';
 
 export interface QueryCacheOptions {
@@ -64,7 +66,10 @@ export function createQueryCache(options: QueryCacheOptions): QueryCache {
 
 /**
  * Embed one query in `space`, through `cache` when given. Throws when the model is
- * not the space's model, or returns other than one vector of the space's width.
+ * not the space's model (provider, model id, width and prefixes: the model applies its
+ * own query prefix, so a different prefix gives incomparable vectors), or returns other
+ * than one finite vector of the space's width. A caller that joined another caller's
+ * in-flight request is not failed by that caller's abort: it retries on its own.
  */
 export async function embedQuery(
   model: EmbeddingModel,
@@ -76,12 +81,23 @@ export async function embedQuery(
   if (model.provider !== space.provider || model.modelId !== space.modelId || model.dimensions !== space.dimensions) {
     throw new Error(`model ${model.provider}/${model.modelId}@${model.dimensions} does not belong to space ${space.provider}/${space.modelId}@${space.dimensions}`);
   }
+  const prefixes = model.prefixes ? { document: model.prefixes.document, query: model.prefixes.query } : null;
+  if (canonicalJson(prefixes) !== canonicalJson(space.prefixes)) {
+    throw new Error(`model ${model.provider}/${model.modelId} prefixes ${canonicalJson(prefixes)} differ from the space's ${canonicalJson(space.prefixes)}`);
+  }
   const cached = cache?.get(space, 'query', text);
-  if (cached) return cached;
+  if (cached) {
+    return cached.catch((error: unknown) => {
+      // The shared request was aborted by whoever started it, not by this caller.
+      if (classifyFailure(error) === 'aborted' && !options.signal?.aborted) return embedQuery(model, space, text, cache, options);
+      throw error;
+    });
+  }
   const pending = model.embed([text], { kind: 'query', signal: options.signal }).then((r) => {
     const v = r.vectors[0];
     if (r.vectors.length !== 1 || !v) throw new Error(`vector count: expected 1 query vector, got ${r.vectors.length}`);
     if (v.length !== space.dimensions) throw new Error(`width mismatch: expected ${space.dimensions}-dim vectors, got ${v.length}`);
+    if (!v.every((x) => typeof x === 'number' && Number.isFinite(x))) throw new Error('non-finite value in the query vector');
     return v;
   });
   if (!cache) return pending.then((v) => [...v]);

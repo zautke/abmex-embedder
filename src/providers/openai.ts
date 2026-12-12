@@ -49,7 +49,7 @@ export function openai(options: OpenAiOptions): EmbeddingModelProvider {
   const timeoutMs = options.timeoutMs ?? 120_000;
   const host = hostOf(root);
   const headers = { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' };
-  const http = { label: 'openai', timeoutMs, fetch: options.fetch };
+  const http = { label: 'openai', timeoutMs, fetch: options.fetch, redact: [options.apiKey] };
 
   return {
     id: 'openai',
@@ -88,7 +88,7 @@ export function openai(options: OpenAiOptions): EmbeddingModelProvider {
           const res = await requestJson(
             `${apiRoot}/embeddings`,
             { method: 'POST', headers, body: JSON.stringify(body) },
-            { ...http, signal: call.signal, truncation: TRUNCATION_RE }
+            { ...http, signal: call.signal, truncation: TRUNCATION_RE, redact: [options.apiKey, ...texts] }
           );
           const parsed = (res.json ?? {}) as EmbeddingsBody;
           // Order by the reported index: the API documents `index`, and a shuffled answer would misalign chunks.

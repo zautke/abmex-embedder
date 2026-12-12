@@ -18,7 +18,9 @@ export async function estimate(options: EstimateOptions): Promise<EstimateReport
   let chunks = 0;
   let toEmbed = 0;
   let tokens = 0;
-  const prepared = prepareChunks(options.source, space, options.context, () => items++);
+  const prepared = prepareChunks(options.source, space, options.context, () => {
+    items++;
+  });
   const counted = (async function* () {
     for await (const c of prepared) {
       chunks++;

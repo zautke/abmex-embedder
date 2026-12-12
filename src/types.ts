@@ -124,7 +124,7 @@ export class EmbedError extends Error {
 export interface ChunkOptions {
   /** Named strategy. Default 'tokens'. */
   strategy?: string;
-  /** Chunk size in cl100k tokens. Default 512. */
+  /** Chunk size in cl100k tokens, at least 4. Default 512. */
   maxTokens?: number;
   /** Overlap in cl100k tokens. Default 64. */
   overlap?: number;
@@ -204,6 +204,12 @@ export interface VectorSink {
   write(space: EmbeddingSpace, rows: VectorRow[]): Promise<WriteResult>;
   /** Remove every row of these items from this space. Returns rows removed. */
   delete(space: EmbeddingSpace, itemIds: string[]): Promise<number>;
+  /**
+   * Remove this item's rows whose chunkIndex >= fromChunkIndex. The pipeline calls it
+   * after chunking each item with the item's new chunk count, so an edit that
+   * shortens an item cannot leave stale tail rows searchable. Returns rows removed.
+   */
+  truncate(space: EmbeddingSpace, itemId: string, fromChunkIndex: number): Promise<number>;
 }
 
 // ── Pipeline ────────────────────────────────────────────────────────────────
@@ -213,7 +219,7 @@ export interface RetryOptions {
   attempts?: number;
   /** First backoff in ms. Default 500. Doubles each attempt, with jitter. */
   baseMs?: number;
-  /** Backoff ceiling in ms. Default 30000. A Retry-After header overrides the computed delay. */
+  /** Backoff ceiling in ms. Default 30000. A Retry-After header replaces the computed delay, clamped to maxMs (at most 2^31 - 1). */
   maxMs?: number;
 }
 
@@ -225,6 +231,7 @@ export type FailureClass =
   | 'truncation'
   | 'network'
   | 'width'
+  | 'non_finite'
   | 'aborted'
   | 'unknown';
 
@@ -243,10 +250,12 @@ export type EmbedEvent =
   | { type: 'batch.retry'; batch: number; attempt: number; delayMs: number; failure: FailureClass; message: string }
   | { type: 'batch.error'; batch: number; chunks: number; failure: FailureClass; message: string; httpStatus: number | null }
   | { type: 'persist.ok'; batch: number; inserted: number; conflicts: number }
+  | { type: 'truncate.ok'; itemId: string; fromChunkIndex: number; removed: number }
   | { type: 'progress'; items: number; chunks: number; embedded: number; skipped: number }
   | { type: 'done'; report: EmbedReport };
 
 export interface EmbedOptions {
+  /** Item ids must be unique within one run. */
   source: AsyncIterable<SourceItem> | Iterable<SourceItem>;
   model: EmbeddingModel;
   sink: VectorSink;
@@ -277,6 +286,8 @@ export interface EmbedReport {
   embedded: number;
   inserted: number;
   conflicts: number;
+  /** Stale rows removed because an item now has fewer chunks. */
+  removed: number;
   failedBatches: number;
   failedChunks: number;
   /** cl100k tokens of embedded chunks. */

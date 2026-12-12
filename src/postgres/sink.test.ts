@@ -107,9 +107,28 @@ describe('postgresSink.has', () => {
     const found = await sink.has(space, keys);
     expect(found).toEqual(new Set([chunkKeyId(keys[0]!)]));
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.sql).toMatch(/WHERE "space_id" = \$1 AND "message_uuid" = ANY\(\$2\)/);
+    expect(calls[0]!.sql).toBe(
+      'SELECT k.id AS item, t."chunk_index" AS chunk_index, t."content_hash" AS content_hash ' +
+        'FROM unnest($2::text[]) AS k(id) JOIN "embeddings_3" AS t ON t."space_id" = $1 AND t."message_uuid" = k.id::text'
+    );
     // Default scope value is the space fingerprint; item ids are deduplicated.
     expect(calls[0]!.params).toEqual([space.fingerprint, ['a', 'c']]);
+  });
+
+  it('compares item ids in the configured column type and answers with the caller\'s own ids', async () => {
+    // The database stores uuids lower-case; the join returns the caller's string (k.id).
+    const upper = '7D4F2C1E-0000-4000-8000-00000000000A';
+    const { pool, calls } = fakePool(() => ({ rows: [{ item: upper, chunk_index: 0, content_hash: 'h' }] }));
+    const sink = postgresSink(config(pool, { itemType: 'uuid' }));
+    const key = { itemId: upper, chunkIndex: 0, contentHash: 'h' };
+    expect(await sink.has(space, [key])).toEqual(new Set([chunkKeyId(key)]));
+    expect(calls[0]!.sql).toContain('t."message_uuid" = k.id::uuid');
+    expect(calls[0]!.params).toEqual([space.fingerprint, [upper]]);
+  });
+
+  it('refuses an unknown itemType', () => {
+    const { pool } = fakePool();
+    expect(() => postgresSink(config(pool, { itemType: 'text; drop table x' as never }))).toThrow(/itemType/);
   });
 
   it('uses the caller scope value function', async () => {
@@ -220,13 +239,39 @@ describe('postgresSink.delete', () => {
     const { pool, calls } = fakePool(() => ({ rows: [], rowCount: 3 }));
     const removed = await postgresSink(config(pool)).delete(space, ['a', 'b', 'a']);
     expect(removed).toBe(3);
-    expect(calls[0]!.sql).toBe('DELETE FROM "embeddings_3" WHERE "space_id" = $1 AND "message_uuid" = ANY($2)');
+    expect(calls[0]!.sql).toBe('DELETE FROM "embeddings_3" WHERE "space_id" = $1 AND "message_uuid" = ANY($2::text[])');
     expect(calls[0]!.params).toEqual([space.fingerprint, ['a', 'b']]);
+  });
+
+  it('casts the id array to the configured item type', async () => {
+    const { pool, calls } = fakePool();
+    await postgresSink(config(pool, { itemType: 'uuid' })).delete(space, ['A']);
+    expect(calls[0]!.sql).toContain('= ANY($2::uuid[])');
   });
 
   it('runs no query for no item ids', async () => {
     const { pool, calls } = fakePool();
     expect(await postgresSink(config(pool)).delete(space, [])).toBe(0);
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('postgresSink.truncate', () => {
+  it('deletes this item\'s rows from the index on, in this space, and returns the count', async () => {
+    const { pool, calls } = fakePool(() => ({ rows: [], rowCount: 3 }));
+    expect(await postgresSink(config(pool, { itemType: 'uuid' })).truncate(space, 'A', 2)).toBe(3);
+    expect(calls[0]!.sql).toBe(
+      'DELETE FROM "embeddings_3" WHERE "space_id" = $1 AND "message_uuid" = $2::uuid AND "chunk_index" >= $3'
+    );
+    expect(calls[0]!.params).toEqual([space.fingerprint, 'A', 2]);
+  });
+
+  it('negative: refuses a negative or fractional start before any query', async () => {
+    const { pool, calls } = fakePool();
+    const sink = postgresSink(config(pool));
+    await expect(sink.truncate(space, 'a', -1)).rejects.toThrow(RangeError);
+    await expect(sink.truncate(space, 'a', 1.5)).rejects.toThrow(RangeError);
+    await expect(sink.truncate(space, 'a', Number.NaN)).rejects.toThrow(RangeError);
     expect(calls).toHaveLength(0);
   });
 });

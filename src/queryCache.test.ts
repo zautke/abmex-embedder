@@ -87,4 +87,34 @@ describe('embedQuery', () => {
     const bad = fakeModel({ vectors: () => [[1, 2]] });
     await expect(embedQuery(bad, space, 'q')).rejects.toThrow(/width mismatch/);
   });
+
+  it('negative: refuses a model whose prefixes differ from the space (vectors would not compare)', async () => {
+    const space = await createSpace(fakeModel({ prefixes: { document: 'd: ', query: 'q: ' } }));
+    const model = fakeModel({ prefixes: { document: 'd: ', query: 'search: ' } });
+    await expect(embedQuery(model, space, 'q')).rejects.toThrow(/prefixes/);
+    await expect(embedQuery(fakeModel(), space, 'q')).rejects.toThrow(/prefixes/);
+    expect(model.calls).toHaveLength(0);
+  });
+
+  it('negative: refuses and never caches a non-finite query vector', async () => {
+    const space = await createSpace(fakeModel());
+    const cache = createQueryCache({ max: 5 });
+    const bad = fakeModel({ vectors: () => [[1, Number.NaN, 0, 0]] });
+    await expect(embedQuery(bad, space, 'q', cache)).rejects.toThrow(/non-finite/);
+    await Promise.resolve();
+    expect(cache.size).toBe(0);
+  });
+
+  it('a caller sharing an in-flight query is not failed by the first caller aborting', async () => {
+    const model = fakeModel({ delayMs: 20 });
+    const space = await createSpace(model);
+    const cache = createQueryCache({ max: 5 });
+    const ac = new AbortController();
+    const first = embedQuery(model, space, 'q', cache, { signal: ac.signal });
+    const second = embedQuery(model, space, 'q', cache);
+    ac.abort();
+    await expect(first).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(second).resolves.toEqual(fakeVector('q', 4));
+    expect(model.calls).toHaveLength(2);
+  });
 });

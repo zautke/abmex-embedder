@@ -56,6 +56,26 @@ describe('memorySink', () => {
     expect(sink.rows(space)).toEqual([]);
   });
 
+  it('truncate removes only this item\'s rows at or after the index, in this space', async () => {
+    const five = [0, 1, 2, 3, 4].map((i) => row('a', i, 'h'));
+    await sink.write(space, [...five, row('b', 3, 'h')]);
+    await sink.write(other, five);
+    expect(await sink.truncate(space, 'a', 2)).toBe(3);
+    expect(sink.rows(space).map((r) => `${r.itemId}#${r.chunkIndex}`)).toEqual(['a#0', 'a#1', 'b#3']);
+    expect(sink.rows(other)).toHaveLength(5);
+    expect(await sink.truncate(space, 'a', 2)).toBe(0);
+    expect(await sink.truncate(space, 'missing', 0)).toBe(0);
+    expect(await sink.truncate(space, 'a', 0)).toBe(2);
+    expect(sink.rows(space).map((r) => r.itemId)).toEqual(['b']);
+  });
+
+  it('negative: truncate refuses a negative or fractional start', async () => {
+    await sink.write(space, [row('a', 0, 'h')]);
+    await expect(sink.truncate(space, 'a', -1)).rejects.toThrow(RangeError);
+    await expect(sink.truncate(space, 'a', 0.5)).rejects.toThrow(RangeError);
+    expect(sink.rows(space)).toHaveLength(1);
+  });
+
   it('copies rows in and out', async () => {
     const r = row('a', 0, 'h');
     await sink.write(space, [r]);

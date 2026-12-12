@@ -15,6 +15,7 @@ import type { Chunk, ChunkOptions } from './types';
 export const DEFAULT_MAX_TOKENS = 512;
 export const DEFAULT_OVERLAP = 64;
 export const ENCODING = 'cl100k_base';
+const MIN_MAX_TOKENS = 4;
 /** 'tokens' is a sliding token window; 'sentence' and 'paragraph' pack whole units. */
 export const CHUNK_STRATEGIES = ['tokens', 'sentence', 'paragraph'] as const;
 export type ChunkStrategy = (typeof CHUNK_STRATEGIES)[number];
@@ -37,7 +38,11 @@ export function resolveChunkOptions(options: ChunkOptions = {}): Required<ChunkO
   }
   const maxTokens = options.maxTokens ?? DEFAULT_MAX_TOKENS;
   const overlap = options.overlap ?? DEFAULT_OVERLAP;
-  if (!Number.isInteger(maxTokens) || maxTokens < 1) throw new Error(`maxTokens must be an integer >= 1, got ${maxTokens}`);
+  // One code point is at most 4 UTF-8 bytes, so at most 4 byte-level tokens: a smaller
+  // budget cannot hold every character and would emit U+FFFD.
+  if (!Number.isInteger(maxTokens) || maxTokens < MIN_MAX_TOKENS) {
+    throw new Error(`maxTokens must be an integer >= ${MIN_MAX_TOKENS}, got ${maxTokens}`);
+  }
   if (!Number.isInteger(overlap) || overlap < 0) throw new Error(`overlap must be an integer >= 0, got ${overlap}`);
   if (overlap >= maxTokens) throw new Error(`overlap (${overlap}) must be < maxTokens (${maxTokens})`);
   return { strategy, maxTokens, overlap };
@@ -91,16 +96,23 @@ function chunkTokenWindow(text: string, maxTokens: number, overlap: number): str
   let start = 0;
   let prevEnd = 0;
   while (start < tokens.length) {
-    let end = Math.min(start + maxTokens, tokens.length);
     if (bytesOf) {
       // Skip leading continuation bytes only where the previous chunk already covered them.
-      while (start < prevEnd && start < end - 1 && isContinuation(bytesOf(tokens[start]!)[0])) start++;
-      while (end > start + 1 && endsMidCharacter(tokens, start, end, bytesOf)) end--;
+      while (start < prevEnd && isContinuation(bytesOf(tokens[start]!)[0])) start++;
     }
+    // The window is measured from the start AFTER the skip: measured from before it, a
+    // small window could shrink below one character and decode to U+FFFD.
+    let end = Math.min(start + maxTokens, tokens.length);
+    const pullBack = () => {
+      while (bytesOf && end > start + 1 && endsMidCharacter(tokens, start, end, bytesOf)) end--;
+    };
+    pullBack();
     let chunk = enc.decode(tokens.slice(start, end));
-    // Re-encoding a decoded slice can merge differently; never exceed the budget.
+    // Re-encoding a decoded slice can merge differently; never exceed the budget, and
+    // keep the shortened end on a character boundary too.
     while (bytesOf && end > start + 1 && encodeOrdinary(chunk).length > maxTokens) {
       end--;
+      pullBack();
       chunk = enc.decode(tokens.slice(start, end));
     }
     chunks.push(chunk);
@@ -119,11 +131,14 @@ function chunkTokenWindow(text: string, maxTokens: number, overlap: number): str
 function chunkByUnits(units: string[], maxTokens: number, overlap: number): string[] {
   const chunks: string[] = [];
   let current: string[] = [];
-  let currentTokens = 0;
+  const joined = (parts: string[]) => parts.join(' ').trim();
+  // Measured on the joined text: the joining spaces and merges across unit edges change
+  // the count, so a sum of per-unit counts can exceed maxTokens.
+  const fits = (parts: string[]) => encodeOrdinary(joined(parts)).length <= maxTokens;
 
   const flush = (carry: boolean) => {
     if (current.length === 0) return;
-    chunks.push(current.join(' ').trim());
+    chunks.push(joined(current));
     const carried: string[] = [];
     let carriedTokens = 0;
     if (carry && overlap > 0) {
@@ -133,19 +148,20 @@ function chunkByUnits(units: string[], maxTokens: number, overlap: number): stri
       }
     }
     current = carried;
-    currentTokens = carriedTokens;
   };
 
   for (const unit of units) {
-    const unitTokens = encodeOrdinary(unit).length;
-    if (unitTokens > maxTokens) {
+    if (encodeOrdinary(unit).length > maxTokens) {
       flush(false);
       chunks.push(...chunkTokenWindow(unit, maxTokens, overlap));
       continue;
     }
-    if (currentTokens + unitTokens > maxTokens) flush(true);
+    if (current.length && !fits([...current, unit])) {
+      flush(true);
+      // Drop carried overlap units until the new unit fits beside them.
+      while (current.length && !fits([...current, unit])) current.shift();
+    }
     current.push(unit);
-    currentTokens += unitTokens;
   }
   flush(false);
   return chunks.filter((c) => c.length > 0);

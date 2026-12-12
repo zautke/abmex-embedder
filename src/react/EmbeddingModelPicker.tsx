@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Button, Header, ListBox, Select, Separator, Text } from '@abmex/ui-v2';
+import { Button, Header, ListBox, Select, Text } from '@abmex/ui-v2';
 import type { EmbedderUiClient, ModelInfo, ModelSelection } from '../types';
 
 export interface EmbeddingModelPickerProps {
@@ -109,8 +109,8 @@ export function EmbeddingModelPicker({ client, selectedModel, onModelChange, dis
       <Select.Popover>
         <Select.ListBox>
           {groups.map((group, index) => (
-            <ListBox.Section key={group.provider}>
-              {index > 0 && <Separator />}
+            // No <Separator>: a listbox group may only contain options, so a divider is a border (axe: aria-required-children).
+            <ListBox.Section key={group.provider} className={index > 0 ? 'mt-1 border-t border-border pt-1' : undefined}>
               <Header>{group.provider}</Header>
               {group.models.map((m) => {
                 const detail = details(m);

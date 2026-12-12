@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHUNK_STRATEGIES,
   DEFAULT_MAX_TOKENS,
   DEFAULT_OVERLAP,
   chunkText,
@@ -57,6 +58,7 @@ describe('invalid options (deliberate failures)', () => {
   it.each([
     [{ maxTokens: 32, overlap: 32 }, /must be </],
     [{ maxTokens: 0 }, /maxTokens/],
+    [{ maxTokens: 3, overlap: 0 }, /maxTokens must be an integer >= 4/],
     [{ overlap: -1 }, /overlap/],
     [{ maxTokens: 1.5 }, /maxTokens/],
     [{ strategy: 'semantic' }, /unknown chunk strategy/],
@@ -129,3 +131,27 @@ describe('multi-byte text at window edges', () => {
 it('the installed tokenizer still exposes token bytes for edge alignment', () => {
   expect(edgeAlignmentAvailable()).toBe(true);
 });
+
+// Property check over adversarial Unicode (emoji, ZWJ sequences, astral letters, combining
+// marks, CJK, special-token text) at small budgets, where window edges hit multi-token
+// characters most often. Found two defects: a window measured from before the
+// continuation-byte skip decoded to U+FFFD, and sentence/paragraph chunks exceeded
+// maxTokens because unit counts were summed instead of measuring the joined text.
+it('never emits U+FFFD, never exceeds maxTokens, and counts tokens exactly', () => {
+  let seed = 999;
+  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  const alphabet = ['a', ' ', '\n', '.', 'é', '日本', '😀', '👩‍👩‍👧', '\u0301', '<|endoftext|>', '!', '\t', 'ß', '𝔘', '\n\n'];
+  const bad: unknown[] = [];
+  for (let n = 0; n < 200 && bad.length === 0; n++) {
+    let text = '';
+    for (let i = Math.floor(rnd() * 80); i > 0; i--) text += alphabet[Math.floor(rnd() * alphabet.length)];
+    const maxTokens = 4 + Math.floor(rnd() * 8);
+    const overlap = Math.floor(rnd() * maxTokens);
+    for (const strategy of CHUNK_STRATEGIES) {
+      for (const c of chunkText(text, { strategy, maxTokens, overlap })) {
+        if (c.text.includes('\uFFFD') || c.tokens > maxTokens || c.tokens !== countTokens(c.text)) bad.push({ text, strategy, maxTokens, overlap, c });
+      }
+    }
+  }
+  expect(bad).toEqual([]);
+}, 30_000);

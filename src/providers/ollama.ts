@@ -127,7 +127,7 @@ export function ollama(options: OllamaOptions): EmbeddingModelProvider {
           const res = await requestJson(
             `${baseUrl}/api/embed`,
             { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-            { ...http, signal: call.signal, truncation: TRUNCATION_RE }
+            { ...http, signal: call.signal, truncation: TRUNCATION_RE, redact: texts }
           );
           const parsed = (res.json ?? {}) as EmbedBody;
           return {

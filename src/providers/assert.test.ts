@@ -36,10 +36,11 @@ describe('assertVectors', () => {
     expect(catchErr(() => assertVectors(['ab'], 1, 2, 'p'))).toBeInstanceOf(EmbedError);
   });
 
-  it('every failure classifies as width, so the pipeline never retries it', () => {
-    for (const run of [() => assertVectors([[1]], 2, 1, 'p'), () => assertVectors([[1]], 1, 2, 'p'), () => assertVectors([[Number.NaN]], 1, 1, 'p')]) {
+  it('a wrong count or width classifies as width and a NaN as non_finite, so the pipeline never retries either', () => {
+    for (const run of [() => assertVectors([[1]], 2, 1, 'p'), () => assertVectors([[1]], 1, 2, 'p')]) {
       expect(classifyFailure(catchErr(run))).toBe('width');
     }
+    expect(classifyFailure(catchErr(() => assertVectors([[Number.NaN]], 1, 1, 'p')))).toBe('non_finite');
   });
 
   it('carries the http status when the caller has one', () => {

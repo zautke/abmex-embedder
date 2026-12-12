@@ -38,9 +38,13 @@ describe('fromAiSdk', () => {
     const ac = new AbortController();
     await m.embed(['a'], { signal: ac.signal });
     await m.embed(['a'], { kind: 'query' });
-    expect(args(0)).toMatchObject({ values: ['d: a'], abortSignal: ac.signal });
+    expect(args(0).values).toEqual(['d: a']);
+    // The model gets a signal that carries the caller's abort and the deadline.
+    expect(args(0).abortSignal?.aborted).toBe(false);
+    ac.abort();
+    expect(args(0).abortSignal?.aborted).toBe(true);
     expect(args(1).values).toEqual(['q: a']);
-    expect('abortSignal' in args(1)).toBe(false);
+    expect(args(1).abortSignal?.aborted).toBe(false);
   });
 
   it('returns vectors, tokens and the response model when the body names one', async () => {

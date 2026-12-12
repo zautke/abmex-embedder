@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mrr, ndcgAtK, recallAtK } from './metrics';
+import { mrr, ndcgAtK, recallAtK, type Relevance } from './metrics';
 
 describe('recallAtK', () => {
   it('counts the share of relevant ids found in the top k', () => {
@@ -79,5 +79,32 @@ describe('ndcgAtK', () => {
   it('refuses negative or non-finite grades', () => {
     expect(() => ndcgAtK(['a'], { a: -1 }, 1)).toThrow(RangeError);
     expect(() => ndcgAtK(['a'], { a: Number.NaN }, 1)).toThrow(RangeError);
+  });
+});
+
+describe('edge cases', () => {
+  it('an empty gold set scores 0 on every metric, never NaN', () => {
+    for (const gold of [[], {}, { a: 0 }] as Relevance[]) {
+      expect(recallAtK(['a'], gold, 3)).toBe(0);
+      expect(mrr(['a'], gold)).toBe(0);
+      expect(ndcgAtK(['a'], gold, 3)).toBe(0);
+    }
+  });
+
+  it('k larger than the result list scores what was returned', () => {
+    expect(recallAtK(['a'], ['a', 'b'], 100)).toBe(0.5);
+    expect(mrr([], ['a'], 100)).toBe(0);
+    // DCG 1 (a at rank 1); IDCG over both relevant ids: 1 + 1/log2(3).
+    expect(ndcgAtK(['a'], ['a', 'b'], 100)).toBeCloseTo(1 / (1 + 1 / Math.log2(3)), 12);
+  });
+
+  it('duplicate ids in the gold list count once', () => {
+    expect(recallAtK(['a'], ['a', 'a'], 1)).toBe(1);
+    expect(ndcgAtK(['a'], ['a', 'a'], 2)).toBe(1);
+  });
+
+  it('a perfect ranking padded with duplicates still scores 1', () => {
+    expect(ndcgAtK(['a', 'a', 'b'], ['a', 'b'], 2)).toBe(1);
+    expect(recallAtK(['a', 'a', 'b'], ['a', 'b'], 2)).toBe(1);
   });
 });

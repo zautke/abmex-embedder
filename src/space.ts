@@ -34,6 +34,17 @@ export interface CreateSpaceOptions {
 /** Build the space a model and chunk/context settings embed into. Throws on invalid chunk settings. */
 export async function createSpace(model: EmbeddingModel, options: CreateSpaceOptions = {}): Promise<EmbeddingSpace> {
   if (options.contextId === '') throw new Error('contextId must be a non-empty string or null');
+  // NaN, Infinity and fractions would serialise ambiguously (NaN and Infinity both become
+  // null in JSON), so two different models could share a fingerprint.
+  if (!Number.isInteger(model.dimensions) || model.dimensions < 1) {
+    throw new Error(`model.dimensions must be an integer >= 1, got ${model.dimensions}`);
+  }
+  for (const [name, v] of [['provider', model.provider], ['modelId', model.modelId]] as const) {
+    if (typeof v !== 'string' || v === '') throw new Error(`model.${name} must be a non-empty string, got ${JSON.stringify(v)}`);
+  }
+  if (model.prefixes && (typeof model.prefixes.document !== 'string' || typeof model.prefixes.query !== 'string')) {
+    throw new Error('model.prefixes must hold string document and query prefixes');
+  }
   const fields = {
     provider: model.provider,
     modelId: model.modelId,

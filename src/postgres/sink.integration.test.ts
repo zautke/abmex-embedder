@@ -6,6 +6,9 @@
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { embed } from '../pipeline';
+import { createSpace } from '../space';
+import { fakeModel } from '../testing/fakeModel';
 import { chunkKeyId, type EmbeddingSpace, type VectorRow } from '../types';
 import { createIndexSql, createTableSql, postgresSink, type PostgresSinkConfig } from './index';
 
@@ -120,7 +123,7 @@ describe.skipIf(!url)('postgresSink against Postgres', () => {
     const rows = Array.from({ length: 9000 }, (_, i) => row(`bulk${i}`, 0, [i / 9000, 0.5, 1]));
     expect(await sink.write(spaceB, rows)).toEqual({ inserted: 9000, conflicts: 0 });
     expect(await sink.write(spaceB, rows)).toEqual({ inserted: 0, conflicts: 9000 });
-  });
+  }, 30_000); // about 4 s over the LAN, close to the 5 s default
 
   it('refuses a vector of the wrong width without writing', async () => {
     const sink = postgresSink(config);
@@ -144,5 +147,67 @@ describe.skipIf(!url)('postgresSink against Postgres', () => {
     expect(await sink.delete(spaceA, ['m1'])).toBe(0);
     const r = await pool.query(`SELECT count(*)::int AS n FROM "${schema}".embeddings WHERE item_id = 'm1'`);
     expect(r.rows[0].n).toBe(1); // spaceB's copy stays
+  });
+
+  it('truncates one item from an index on, leaving other items and spaces', async () => {
+    const sink = postgresSink(config);
+    const five = [0, 1, 2, 3, 4].map((i) => row('t1', i, [1, 0, 0]));
+    await sink.write(spaceA, [...five, row('t2', 3, [1, 0, 0])]);
+    await sink.write(spaceB, five);
+    expect(await sink.truncate(spaceA, 't1', 2)).toBe(3);
+    expect(await sink.truncate(spaceA, 't1', 2)).toBe(0);
+    const left = await pool.query(
+      `SELECT space_id = $1 AS a, item_id, chunk_index FROM "${schema}".embeddings WHERE item_id IN ('t1', 't2') ORDER BY 1 DESC, 2, 3`,
+      [spaceA.fingerprint]
+    );
+    expect(left.rows.map((r) => `${r.a ? 'A' : 'B'}:${r.item_id}#${r.chunk_index}`)).toEqual([
+      'A:t1#0', 'A:t1#1', 'A:t2#3', 'B:t1#0', 'B:t1#1', 'B:t1#2', 'B:t1#3', 'B:t1#4',
+    ]);
+  });
+
+  it('text item ids are exact: case-distinct ids are different items', async () => {
+    const sink = postgresSink(config);
+    await sink.write(spaceA, [row('CaseItem', 0, [1, 0, 0])]);
+    const upper = { itemId: 'CaseItem', chunkIndex: 0, contentHash: 'h1' };
+    const lower = { itemId: 'caseitem', chunkIndex: 0, contentHash: 'h1' };
+    expect(await sink.has(spaceA, [upper, lower])).toEqual(new Set([chunkKeyId(upper)]));
+    expect(await sink.truncate(spaceA, 'caseitem', 0)).toBe(0);
+    expect(await sink.delete(spaceA, ['caseitem'])).toBe(0);
+  });
+
+  it('uuid item ids match in any case and has() answers with the caller\'s own id', async () => {
+    const uuidConfig: PostgresSinkConfig = { ...config, table: `${schema}.embeddings_uuid`, itemType: 'uuid' };
+    await pool.query(createTableSql(uuidConfig));
+    const sink = postgresSink(uuidConfig);
+    const lower = '7d4f2c1e-0000-4000-8000-00000000000a';
+    const upper = lower.toUpperCase();
+    expect(await sink.write(spaceA, [row(upper, 0, [1, 0, 0]), row(upper, 1, [0, 1, 0])])).toEqual({ inserted: 2, conflicts: 0 });
+    const stored = await pool.query(`SELECT item_id::text AS id FROM "${schema}".embeddings_uuid LIMIT 1`);
+    expect(stored.rows[0].id).toBe(lower); // Postgres stores the canonical lower-case form
+    const key = { itemId: upper, chunkIndex: 0, contentHash: 'h1' };
+    expect(await sink.has(spaceA, [key])).toEqual(new Set([chunkKeyId(key)]));
+    expect(await sink.write(spaceA, [row(upper, 0, [1, 0, 0])])).toEqual({ inserted: 0, conflicts: 1 });
+    expect(await sink.truncate(spaceA, lower, 1)).toBe(1);
+    expect(await sink.delete(spaceA, [upper])).toBe(1);
+    // A 'text' setting over a uuid column fails loudly instead of silently missing.
+    const wrong = postgresSink({ ...uuidConfig, itemType: 'text' });
+    await expect(wrong.has(spaceA, [key])).rejects.toThrow(/operator does not exist: uuid = text/);
+  });
+
+  it('a pipeline re-run over a shortened item leaves no stale rows (5 chunks -> 2)', async () => {
+    const sink = postgresSink(config);
+    const model = fakeModel({ dimensions: 3 });
+    const chunk = { maxTokens: 4, overlap: 0 };
+    const words = (n: number, w: string) => Array.from({ length: n }, () => w).join(' ');
+    const first = await embed({ source: [{ id: 'p1', text: words(20, 'word') }, { id: 'p2', text: words(20, 'word') }], model, sink, chunk });
+    expect(first).toMatchObject({ chunks: 10, inserted: 10 });
+    const second = await embed({ source: [{ id: 'p1', text: words(8, 'edit') }], model, sink, chunk });
+    expect(second).toMatchObject({ chunks: 2, inserted: 2, failedBatches: 0 });
+    const space = await createSpace(model, { chunk });
+    const r = await pool.query(
+      `SELECT item_id, count(*)::int AS n FROM "${schema}".embeddings WHERE space_id = $1 AND item_id IN ('p1', 'p2') GROUP BY 1 ORDER BY 1`,
+      [space.fingerprint]
+    );
+    expect(r.rows).toEqual([{ item_id: 'p1', n: 2 }, { item_id: 'p2', n: 5 }]);
   });
 });

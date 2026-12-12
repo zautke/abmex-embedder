@@ -13,6 +13,13 @@ export interface MemorySink extends VectorSink {
 
 const copy = (row: VectorRow): VectorRow => ({ ...row, vector: [...row.vector], ...(row.meta ? { meta: { ...row.meta } } : {}) });
 
+/** Shared by both sinks' `truncate`: a non-integer or negative start would delete the wrong rows. */
+function checkFromIndex(fromChunkIndex: number): void {
+  if (!Number.isInteger(fromChunkIndex) || fromChunkIndex < 0) {
+    throw new RangeError(`fromChunkIndex must be a non-negative integer, got ${fromChunkIndex}`);
+  }
+}
+
 export function memorySink(): MemorySink {
   /** fingerprint → itemId → chunkIndex → row */
   const spaces = new Map<string, Map<string, Map<number, VectorRow>>>();
@@ -63,6 +70,22 @@ export function memorySink(): MemorySink {
         removed += items?.get(id)?.size ?? 0;
         items?.delete(id);
       }
+      return removed;
+    },
+
+    async truncate(space: EmbeddingSpace, itemId: string, fromChunkIndex: number): Promise<number> {
+      checkFromIndex(fromChunkIndex);
+      const items = itemsOf(space, false);
+      const chunks = items?.get(itemId);
+      if (!chunks) return 0;
+      let removed = 0;
+      for (const index of [...chunks.keys()]) {
+        if (index >= fromChunkIndex) {
+          chunks.delete(index);
+          removed++;
+        }
+      }
+      if (chunks.size === 0) items!.delete(itemId);
       return removed;
     },
 

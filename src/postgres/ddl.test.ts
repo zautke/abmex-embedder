@@ -27,6 +27,12 @@ const space = {
 } as EmbeddingSpace;
 
 describe('createTableSql', () => {
+  it('types the item column from config.itemType, the type the sink compares ids in', () => {
+    expect(createTableSql({ ...cev, itemType: 'uuid' })).toContain('"message_uuid" uuid NOT NULL');
+    expect(createTableSql(cev)).toContain('"message_uuid" text NOT NULL');
+    expect(createTableSql({ ...cev, itemType: 'uuid' }, { itemType: 'bigint' })).toContain('"message_uuid" bigint NOT NULL');
+  });
+
   it('creates a table whose primary key is the sink conflict target', () => {
     expect(createTableSql(cev, { scopeType: 'uuid', itemType: 'uuid' })).toBe(
       'CREATE TABLE IF NOT EXISTS "embeddings_768" (\n' +

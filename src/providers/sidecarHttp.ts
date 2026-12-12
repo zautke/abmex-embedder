@@ -114,7 +114,7 @@ export function sidecarHttp(options: SidecarHttpOptions): EmbeddingModelProvider
           const res = await requestJson(
             `${baseUrl}/embed/batch`,
             { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts: applyPrefix(texts, prefixes, call.kind ?? 'document') }) },
-            { ...http, signal: call.signal }
+            { ...http, signal: call.signal, redact: texts }
           );
           const body = (res.json ?? {}) as BatchBody;
           if (expected !== null && body.model && sidecarModelName(body.model) !== expected) throw mismatch(body.model);

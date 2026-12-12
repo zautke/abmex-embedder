@@ -35,9 +35,11 @@ export function classifyFailure(err: unknown): FailureClass {
   if (code && NETWORK_CODES.test(code)) return 'network';
 
   const msg = err instanceof Error ? err.message : String(err);
+  // Vector-content checks come first: their wording is fixed by this package's own asserts.
+  if (/non-finite|not a finite number/i.test(msg)) return 'non_finite';
+  if (/-dim vectors|width mismatch|vector count/i.test(msg)) return 'width';
   if (/timed? ?out|timeout/i.test(msg)) return 'timeout';
   if (NETWORK_TEXT.test(msg)) return 'network';
-  if (/-dim vectors|width mismatch|vector count|non-finite/i.test(msg)) return 'width';
   if (/too (long|many tokens)|maximum context length|exceeds? .*(token|context)|truncat/i.test(msg)) return 'truncation';
   const http = /\b(?:http|status)\s*:?\s*(\d{3})\b/i.exec(msg);
   if (http) return fromStatus(Number(http[1])) ?? 'unknown';
@@ -46,5 +48,5 @@ export function classifyFailure(err: unknown): FailureClass {
 
 const RETRYABLE: ReadonlySet<FailureClass> = new Set(['timeout', 'rate_limit', 'server', 'network']);
 
-/** Only transient classes are retried; truncation, width, client, aborted and unknown are not. */
+/** Only transient classes are retried; truncation, width, non_finite, client, aborted and unknown are not. */
 export const isRetryable = (failure: FailureClass): boolean => RETRYABLE.has(failure);

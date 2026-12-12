@@ -19,11 +19,34 @@ export interface PostgresColumns {
   meta?: string;
 }
 
+/** Column types allowed for the scope and item columns. */
+export type KeyColumnType = 'text' | 'uuid' | 'bigint' | 'integer';
+export const KEY_TYPES: readonly KeyColumnType[] = ['text', 'uuid', 'bigint', 'integer'];
+
+export function keyType(name: string, t: KeyColumnType | undefined): KeyColumnType {
+  const v = t ?? 'text';
+  if (!KEY_TYPES.includes(v)) throw new Error(`${name} must be one of ${KEY_TYPES.join(', ')}, got ${JSON.stringify(t)}`);
+  return v;
+}
+
 /** Everything about the table, without the connection. Shared with the DDL helpers. */
 export interface PostgresTableConfig {
   /** `table` or `schema.table`. */
   table: string;
   columns: PostgresColumns;
+  /**
+   * SQL type of the item column. Default 'text'. Item ids are compared IN THE DATABASE,
+   * in this type, and `has()` always answers with the caller's own id strings:
+   * - 'text': exact, case-sensitive string equality. Item ids are arbitrary strings, so
+   *   'Ab' and 'ab' are two different items. Nothing is folded.
+   * - 'uuid': Postgres uuid equality, so 'ABC…' finds a row stored as 'abc…' (the
+   *   database stores uuids lower-case) and is not re-embedded. An id that is not a
+   *   valid uuid makes the query fail loudly.
+   * - 'bigint' / 'integer': numeric equality ('007' finds 7).
+   * Must match the real column type: a 'text' setting over a uuid column fails on the
+   * first query with "operator does not exist: uuid = text" instead of silently missing.
+   */
+  itemType?: KeyColumnType;
   vectorType: 'halfvec' | 'vector';
   /** Width every written vector must have. */
   dimensions: number;
@@ -80,6 +103,7 @@ export function resolveTable(config: PostgresTableConfig) {
     tableName: config.table.split('.').pop()!,
     scope: quoteIdent(config.scope.column),
     item: quoteIdent(c.itemId),
+    itemType: keyType('itemType', config.itemType),
     chunkIndex: quoteIdent(c.chunkIndex),
     contentHash: quoteIdent(c.contentHash),
     text: quoteIdent(c.text),
@@ -119,11 +143,11 @@ export function postgresSink(config: PostgresSinkConfig): VectorSink {
   function vectorLiteral(row: VectorRow): string {
     const v = row.vector;
     if (!Array.isArray(v) || v.length !== t.dimensions) {
-      throw new RangeError(`vector of ${row.itemId}#${row.chunkIndex} has width ${v?.length}, sink expects ${t.dimensions}`);
+      throw new RangeError(`width mismatch: vector of ${row.itemId}#${row.chunkIndex} has width ${v?.length}, sink expects ${t.dimensions}`);
     }
     for (const x of v) {
       if (typeof x !== 'number' || !Number.isFinite(x)) {
-        throw new RangeError(`vector of ${row.itemId}#${row.chunkIndex} holds a value that is not a finite number`);
+        throw new RangeError(`vector of ${row.itemId}#${row.chunkIndex} holds a non-finite value`);
       }
     }
     const padded = t.width > v.length ? v.concat(new Array<number>(t.width - v.length).fill(0)) : v;
@@ -171,9 +195,12 @@ export function postgresSink(config: PostgresSinkConfig): VectorSink {
       const scope = t.scopeValue(space);
       const wanted = new Set(keys.map(chunkKeyId));
       const itemIds = [...new Set(keys.map((k) => k.itemId))];
+      // The database matches each caller id in the column's type and hands back the
+      // caller's own string (k.id), never its stored form, so keys always line up.
       const { rows } = await pool.query(
-        `SELECT ${t.item}::text AS item, ${t.chunkIndex} AS chunk_index, ${t.contentHash} AS content_hash ` +
-          `FROM ${t.table} WHERE ${t.scope} = $1 AND ${t.item} = ANY($2)`,
+        `SELECT k.id AS item, t.${t.chunkIndex} AS chunk_index, t.${t.contentHash} AS content_hash ` +
+          `FROM unnest($2::text[]) AS k(id) JOIN ${t.table} AS t ` +
+          `ON t.${t.scope} = $1 AND t.${t.item} = k.id::${t.itemType}`,
         [scope, itemIds]
       );
       for (const r of rows as { item: string; chunk_index: number; content_hash: string }[]) {
@@ -212,10 +239,22 @@ export function postgresSink(config: PostgresSinkConfig): VectorSink {
     async delete(space: EmbeddingSpace, itemIds: string[]): Promise<number> {
       if (itemIds.length === 0) return 0;
       const scope = t.scopeValue(space);
-      const result = await pool.query(`DELETE FROM ${t.table} WHERE ${t.scope} = $1 AND ${t.item} = ANY($2)`, [
-        scope,
-        [...new Set(itemIds)],
-      ]);
+      const result = await pool.query(
+        `DELETE FROM ${t.table} WHERE ${t.scope} = $1 AND ${t.item} = ANY($2::${t.itemType}[])`,
+        [scope, [...new Set(itemIds)]]
+      );
+      return result.rowCount ?? 0;
+    },
+
+    async truncate(space: EmbeddingSpace, itemId: string, fromChunkIndex: number): Promise<number> {
+      if (!Number.isInteger(fromChunkIndex) || fromChunkIndex < 0) {
+        throw new RangeError(`fromChunkIndex must be a non-negative integer, got ${fromChunkIndex}`);
+      }
+      const scope = t.scopeValue(space);
+      const result = await pool.query(
+        `DELETE FROM ${t.table} WHERE ${t.scope} = $1 AND ${t.item} = $2::${t.itemType} AND ${t.chunkIndex} >= $3`,
+        [scope, itemId, fromChunkIndex]
+      );
       return result.rowCount ?? 0;
     },
   };

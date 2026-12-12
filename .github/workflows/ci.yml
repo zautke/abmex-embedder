@@ -19,15 +19,22 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: 'pnpm'
           cache-dependency-path: pnpm-lock.yaml
+
+      # @abmex/ui-v2 is not on npm yet: build it from the public design-system
+      # repository at a pinned commit, where the devDependency link expects it.
+      - name: Build @abmex/ui-v2 beside this checkout
+        run: bash scripts/ci-ui-v2.sh --dest ../abmex-ui-v2
 
       - run: pnpm install --frozen-lockfile
 
@@ -39,3 +46,7 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # publint and Are the Types Wrong? on the packed tarball: exports map, CJS and ESM types.
+      - name: Check the package
+        run: pnpm check:package

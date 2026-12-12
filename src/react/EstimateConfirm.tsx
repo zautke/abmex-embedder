@@ -16,7 +16,13 @@ export interface EstimateConfirmProps {
   className?: string;
 }
 
-type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; report: EstimateReport };
+/** `key` names the selection an answer belongs to: an answer is only ever shown for the selection on screen. */
+type Load =
+  | { state: 'loading'; key: string }
+  | { state: 'error'; key: string; message: string }
+  | { state: 'ready'; key: string; selection: ModelSelection; report: EstimateReport };
+
+const keyOf = (s: ModelSelection) => JSON.stringify([s.provider, s.modelId, s.dimensions ?? null]);
 
 const n = (value: number) => value.toLocaleString('en-US');
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -29,19 +35,26 @@ function describeDestination(d: Destination | null) {
 }
 
 export function EstimateConfirm({ client, selection, onConfirm, onCancel, className }: EstimateConfirmProps) {
-  const [load, setLoad] = useState<Load>({ state: 'loading' });
+  const key = keyOf(selection);
+  const [answer, setAnswer] = useState<Load>({ state: 'loading', key });
   const [attempt, setAttempt] = useState(0);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // The estimate that was confirmed. Confirming it again needs a fresh estimate (a new selection or a retry).
+  const [confirmed, setConfirmed] = useState<EstimateReport | null>(null);
   const lock = useRef(false);
+  // Derived, not stored: during the render after a selection change the old answer is already stale.
+  const load: Load = answer.key === key ? answer : { state: 'loading', key };
 
   useEffect(() => {
     let live = true;
-    setLoad({ state: 'loading' });
+    const snapshot: ModelSelection = { provider: selection.provider, modelId: selection.modelId, ...(selection.dimensions !== undefined && { dimensions: selection.dimensions }) };
+    setAnswer({ state: 'loading', key });
     setConfirmError(null);
-    client.estimate(selection).then(
-      (report) => live && setLoad({ state: 'ready', report }),
-      (err: unknown) => live && setLoad({ state: 'error', message: messageOf(err) })
+    setConfirmed(null);
+    client.estimate(snapshot).then(
+      (report) => live && setAnswer({ state: 'ready', key, selection: snapshot, report }),
+      (err: unknown) => live && setAnswer({ state: 'error', key, message: messageOf(err) })
     );
     return () => {
       live = false;
@@ -49,13 +62,14 @@ export function EstimateConfirm({ client, selection, onConfirm, onCancel, classN
     // The selection's fields, not its identity, decide when to re-estimate.
   }, [client, selection.provider, selection.modelId, selection.dimensions, attempt]);
 
-  const confirm = async (report: EstimateReport) => {
-    if (lock.current) return;
+  const confirm = async (estimated: ModelSelection, report: EstimateReport) => {
+    if (lock.current || confirmed === report) return;
     lock.current = true;
     setConfirming(true);
     setConfirmError(null);
     try {
-      await onConfirm(selection, report);
+      await onConfirm(estimated, report);
+      setConfirmed(report);
     } catch (err) {
       setConfirmError(messageOf(err));
     } finally {
@@ -134,11 +148,11 @@ export function EstimateConfirm({ client, selection, onConfirm, onCancel, classN
       {nothing && <Text as="p">Nothing to embed: every chunk is already stored for this model.</Text>}
       {confirmError && <div role="alert">Could not start: {confirmError}</div>}
       <div className="mt-3 flex gap-2">
-        <Button variant="solid" isDisabled={nothing || confirming} onPress={() => confirm(report)}>
+        <Button variant="solid" isDisabled={nothing || confirming || confirmed === report} onPress={() => confirm(load.selection, report)}>
           {dest.button}
         </Button>
         {onCancel && (
-          <Button variant="outline" onPress={onCancel}>
+          <Button variant="outline" isDisabled={confirming} onPress={onCancel}>
             Cancel
           </Button>
         )}

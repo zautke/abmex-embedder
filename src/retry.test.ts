@@ -28,6 +28,7 @@ describe('withRetry', () => {
     ['truncation', ee(400, { truncation: true })],
     ['client', ee(400)],
     ['width', new Error('expected 4-dim vectors but got 3')],
+    ['non_finite', new Error('ollama: vector 0 has a non-finite value at position 2')],
     ['aborted', new DOMException('x', 'AbortError')],
     ['unknown', new Error('boom')],
   ])('never retries %s', async (_, err) => {
@@ -48,7 +49,7 @@ describe('withRetry', () => {
     try {
       const fn = scripted([ee(429, { retryAfterSeconds: 2 })]);
       const delays: number[] = [];
-      const p = withRetry(fn, { baseMs: 1, maxMs: 10 }, { onRetry: (i) => delays.push(i.delayMs) });
+      const p = withRetry(fn, { baseMs: 1, maxMs: 10_000 }, { onRetry: (i) => delays.push(i.delayMs) });
       await vi.advanceTimersByTimeAsync(1999);
       expect(fn).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1);
@@ -86,6 +87,23 @@ describe('retryDelay', () => {
     expect(retryDelay(new Error(), 3, o, () => 0.999)).toBe(399);
     expect(retryDelay(new Error(), 10, o, () => 0.999)).toBe(999);
     expect(retryDelay(new Error(), 3, o, () => 0)).toBe(0);
+  });
+  it('clamps Retry-After to maxMs, including absurd values', () => {
+    const ra = (s: number) => ee(429, { retryAfterSeconds: s });
+    expect(retryDelay(ra(0.5), 1, o)).toBe(500);
+    expect(retryDelay(ra(86_400), 1, o)).toBe(1000);
+    expect(retryDelay(ra(1e12), 1, o)).toBe(1000); // past setTimeout's range: would fire at once
+    expect(retryDelay(ra(Infinity), 1, o)).toBe(1000);
+    // Invalid values fall back to jitter.
+    expect(retryDelay(ra(-5), 1, o, () => 0.5)).toBe(50);
+    expect(retryDelay(ra(Number.NaN), 1, o, () => 0.5)).toBe(50);
+  });
+  it('keeps jitter inside [0, window) for huge attempt numbers', () => {
+    expect(retryDelay(new Error(), 5000, o, () => 0.999)).toBe(999);
+  });
+  it('refuses a maxMs setTimeout cannot hold', () => {
+    expect(() => resolveRetryOptions({ maxMs: 2 ** 31 })).toThrow(/maxMs/);
+    expect(() => resolveRetryOptions({ maxMs: Infinity })).toThrow(/maxMs/);
   });
   it('defaults to 5 attempts, 500 ms, 30 s', () => expect(resolveRetryOptions()).toEqual({ attempts: 5, baseMs: 500, maxMs: 30_000 }));
 });

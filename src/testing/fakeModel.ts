@@ -24,6 +24,11 @@ export interface FakeModelOptions {
    * null or a missing entry lets the call succeed.
    */
   script?: ReadonlyArray<unknown>;
+  /**
+   * Per-text rejection: when this returns a non-null value for any text of a call, the
+   * call throws it (like a provider refusing one over-long input in a batch).
+   */
+  rejectText?: (text: string) => unknown;
   /** Replace the vectors a call returns (for width or count mismatch tests). */
   vectors?: (texts: string[]) => number[][];
   /** Delay each call by this many ms (honours the abort signal). */
@@ -83,6 +88,10 @@ export function fakeModel(options: FakeModelOptions = {}): FakeModel {
       if (options.delayMs) await sleep(options.delayMs, callOptions?.signal);
       const scripted = options.script?.[index];
       if (scripted !== undefined && scripted !== null) throw scripted;
+      for (const t of texts) {
+        const rejected = options.rejectText?.(t);
+        if (rejected !== undefined && rejected !== null) throw rejected;
+      }
       const prefix = options.prefixes?.[callOptions?.kind ?? 'document'] ?? '';
       const vectors = options.vectors
         ? options.vectors(texts)

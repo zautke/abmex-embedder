@@ -17,8 +17,9 @@ name: publish-to-npm
 #     npm trust github @abmex/embedder --file publish.yml \
 #       --repo zautke/abmex-embedder --allow-publish
 #
-# No NPM_TOKEN secret is needed: OIDC handles authentication. Provenance is
-# automatic while the repository is public; do not pass --provenance otherwise.
+# No NPM_TOKEN secret is needed: OIDC handles authentication. npm attaches a
+# provenance attestation automatically when a public repository publishes through
+# trusted publishing; do not pass --provenance for a private one.
 # The pnpm version comes from the "packageManager" field in package.json.
 # -------------------------------------------------------------------
 
@@ -36,13 +37,18 @@ concurrency:
 
 jobs:
   publish:
+    # Only a published release of this repository, never a fork or any other event.
+    # (npm's trusted-publisher entry pins the repository and workflow file as well.)
+    if: github.event_name == 'release' && github.repository == 'zautke/abmex-embedder'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
@@ -51,6 +57,11 @@ jobs:
 
       - name: Report toolchain
         run: echo "node $(node --version) / npm $(npm --version) / pnpm $(pnpm --version)"
+
+      # @abmex/ui-v2 is not on npm yet: build it from the public design-system
+      # repository at a pinned commit, where the devDependency link expects it.
+      - name: Build @abmex/ui-v2 beside this checkout
+        run: bash scripts/ci-ui-v2.sh --dest ../abmex-ui-v2
 
       - run: pnpm install --frozen-lockfile
 
@@ -62,6 +73,9 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      - name: Check the package
+        run: pnpm check:package
 
       # The release tag must name the version being published (v0.1.0 for 0.1.0).
       # A plain MAJOR.MINOR.PATCH goes under "latest"; a prerelease x.y.z-label.N goes

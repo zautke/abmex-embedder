@@ -5,6 +5,10 @@
  *
  * The source is read lazily: at most about `concurrency + 1` batches plus one
  * dedup group of chunks are held in memory at a time.
+ *
+ * Item ids must be unique within one run. Two items with the same id would truncate
+ * and overwrite each other's rows in whatever order their batches finish; the pipeline
+ * does not track every id it has seen (that would be unbounded memory).
  */
 import { chunkText, countTokens } from './chunker';
 import { classifyFailure } from './failureClass';
@@ -51,16 +55,19 @@ export async function spaceFor(
 /**
  * Chunk each item lazily. The context header is prepended verbatim (include your own
  * separator) to the text that is embedded and hashed; the stored text stays raw.
+ * `onItem` runs once per item after it is chunked and before its first chunk is
+ * yielded, with the item's chunk count.
  */
 export async function* prepareChunks(
   source: AsyncIterable<SourceItem> | Iterable<SourceItem>,
   space: EmbeddingSpace,
   context: EmbedOptions['context'],
-  onItem: () => void
+  onItem: (item: SourceItem, chunkCount: number) => void | Promise<void>
 ): AsyncGenerator<PreparedChunk> {
   for await (const item of source) {
-    onItem();
-    for (const chunk of chunkText(item.text, space.chunk)) {
+    const chunks = chunkText(item.text, space.chunk);
+    await onItem(item, chunks.length);
+    for (const chunk of chunks) {
       const header = context ? await context(item, chunk) : '';
       const embedText = header + chunk.text;
       yield {
@@ -105,12 +112,19 @@ const positiveInt = (name: string, v: number) => {
   return v;
 };
 
-/** Assert one finite vector of the space's width per chunk; the message classifies as 'width'. */
-function assertShape(vectors: number[][], count: number, dimensions: number): void {
-  if (vectors.length !== count) throw new Error(`vector count mismatch: sent ${count} texts, got ${vectors.length} vectors`);
-  for (const v of vectors) {
-    if (v.length !== dimensions) throw new Error(`width mismatch: expected ${dimensions}-dim vectors, got ${v.length}`);
-    if (!v.every(Number.isFinite)) throw new Error('non-finite value in a returned vector');
+/**
+ * Assert one finite vector of the space's width per chunk. Count and width errors
+ * classify as 'width', NaN or Infinity as 'non_finite'; neither is retried.
+ */
+function assertShape(vectors: unknown, count: number, dimensions: number): asserts vectors is number[][] {
+  if (!Array.isArray(vectors) || vectors.length !== count) {
+    throw new Error(`vector count mismatch: sent ${count} texts, got ${Array.isArray(vectors) ? vectors.length : 'no'} vectors`);
+  }
+  for (const v of vectors as unknown[]) {
+    if (!Array.isArray(v) || v.length !== dimensions) {
+      throw new Error(`width mismatch: expected ${dimensions}-dim vectors, got ${Array.isArray(v) ? v.length : typeof v}`);
+    }
+    if (!v.every((x) => typeof x === 'number' && Number.isFinite(x))) throw new Error('non-finite value in a returned vector');
   }
 }
 
@@ -125,7 +139,7 @@ export async function embed(options: EmbedOptions): Promise<EmbedReport> {
 
   const t0 = now();
   const report: EmbedReport = {
-    space, items: 0, chunks: 0, skipped: 0, embedded: 0, inserted: 0, conflicts: 0,
+    space, items: 0, chunks: 0, skipped: 0, embedded: 0, inserted: 0, conflicts: 0, removed: 0,
     failedBatches: 0, failedChunks: 0, tokens: 0, ms: 0, failures: {}, aborted: false,
   };
   // A throwing listener must not break a paid run; its errors are dropped.
@@ -150,6 +164,14 @@ export async function embed(options: EmbedOptions): Promise<EmbedReport> {
 
   emit({ type: 'start', space });
 
+  /**
+   * Embed and persist one batch. On a 'truncation' failure of more than one chunk the
+   * batch is split in halves and each half runs again under the same batch number, so
+   * only the over-long chunk(s) end in batch.error; every other chunk is embedded and
+   * written. Each split re-sends its texts once (a provider that rejects over-long
+   * input charges nothing for the rejected call); a batch of n chunks with one bad
+   * chunk costs at most about 2 * log2(n) extra calls.
+   */
   async function runBatch(batch: number, chunks: PreparedChunk[]): Promise<void> {
     const started = now();
     let attempts = 1;
@@ -172,7 +194,14 @@ export async function embed(options: EmbedOptions): Promise<EmbedReport> {
     } catch (error) {
       // An abort is not a batch failure: the run stops and the report says aborted.
       if (signal?.aborted) return;
-      return fail(batch, chunks.length, classifyFailure(error), error);
+      const failure = classifyFailure(error);
+      if (failure === 'truncation' && chunks.length > 1) {
+        const mid = Math.ceil(chunks.length / 2);
+        await runBatch(batch, chunks.slice(0, mid));
+        if (!signal?.aborted) await runBatch(batch, chunks.slice(mid));
+        return;
+      }
+      return fail(batch, chunks.length, failure, error);
     }
     const tokens = chunks.reduce((n, c) => n + c.tokens, 0);
     report.embedded += chunks.length;
@@ -205,7 +234,22 @@ export async function embed(options: EmbedOptions): Promise<EmbedReport> {
   let pending: PreparedChunk[] = [];
   let pendingTokens = 0;
   try {
-    const prepared = prepareChunks(options.source, space, options.context, () => report.items++);
+    // Stale tail rows are removed per item right after chunking, before any of its
+    // chunks is embedded. Rows at index >= the new chunk count can never be replaced
+    // by this run, so removing them first is correct whatever happens next; rows
+    // below it stay (old content) until the new vector is written, because write()
+    // replaces in place. So a failed or aborted embed leaves the item with its old
+    // leading rows, never with no rows. Trade-off chosen: until the re-run succeeds,
+    // a shortened item is searchable by its old leading chunks (stale but present)
+    // rather than the old tail being kept too. A truncate failure rejects embed():
+    // continuing would report success with stale rows still searchable.
+    const prepared = prepareChunks(options.source, space, options.context, async (item, count) => {
+      report.items++;
+      if (signal?.aborted) return;
+      const removed = await sink.truncate(space, item.id, count);
+      report.removed += removed;
+      if (removed > 0) emit({ type: 'truncate.ok', itemId: item.id, fromChunkIndex: count, removed });
+    });
     const counted = (async function* () {
       for await (const c of prepared) {
         report.chunks++;

@@ -1,7 +1,7 @@
 import type { EmbedCallOptions, EmbedResult, EmbeddingModel, Prefixes } from '../types';
 import { EmbedError } from '../types';
 import { assertVectors } from './assert';
-import { applyPrefix, checkBatch, normalizePrefixes, parseRetryAfter, requireDimensions } from './util';
+import { applyPrefix, checkBatch, normalizePrefixes, parseRetryAfter, redactSecrets, requireDimensions } from './util';
 
 /**
  * The part of the Vercel AI SDK embedding model specification this adapter uses.
@@ -40,9 +40,12 @@ export interface FromAiSdkOptions {
    * not every provider accepts it, and the width check catches a model that returned the wrong size.
    */
   requestDimensions?: boolean;
+  /** Deadline per `doEmbed` call. Default 120000. The model gets a signal that fires at the deadline; a model that ignores it is abandoned. */
+  timeoutMs?: number;
 }
 
 const DEFAULT_MAX_BATCH = 96;
+const DEFAULT_TIMEOUT_MS = 120_000;
 const TRUNCATION_RE = /maximum context length|too long|exceeds? .*(tokens|context)|input length/i;
 
 /** What the AI SDK's APICallError carries; read structurally so `ai` is never imported. */
@@ -85,18 +88,30 @@ export function fromAiSdk(model: AiSdkEmbeddingModel, options: FromAiSdkOptions)
 
       call.signal?.throwIfAborted(); // the limit above may have taken a while
 
+      const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const timeout = AbortSignal.timeout(timeoutMs);
+      const signal = call.signal ? AbortSignal.any([call.signal, timeout]) : timeout;
+      // A model that ignores its signal must not hold the run: race the deadline and the caller's abort.
+      const stop = new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+      stop.catch(() => {});
+
       let result: Awaited<ReturnType<AiSdkEmbeddingModel['doEmbed']>>;
       try {
-        result = await model.doEmbed({
-          values: applyPrefix(texts, prefixes, call.kind ?? 'document'),
-          ...(options.requestDimensions && { dimensions }),
-          ...(call.signal && { abortSignal: call.signal }),
-        });
+        result = await Promise.race([
+          model.doEmbed({
+            values: applyPrefix(texts, prefixes, call.kind ?? 'document'),
+            ...(options.requestDimensions && { dimensions }),
+            abortSignal: signal,
+          }),
+          stop,
+        ]);
       } catch (err) {
         if (err instanceof EmbedError || isAbort(err, call.signal)) throw err;
+        if (timeout.aborted) throw new EmbedError(`aisdk: timeout after ${timeoutMs} ms`, { httpStatus: null, retries: 0, truncation: false });
         const e = err as ApiCallErrorLike & Error;
         const status = typeof e.statusCode === 'number' ? e.statusCode : null;
-        const message = err instanceof Error ? err.message : String(err);
+        // The message only: an SDK error also carries the request values (the texts) and the response body.
+        const message = redactSecrets(err instanceof Error ? err.message : String(err), texts);
         throw new EmbedError(`aisdk: ${message}`, {
           httpStatus: status,
           retries: 0,

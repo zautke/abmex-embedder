@@ -57,4 +57,12 @@ describe('estimate', () => {
     expect(priceFor(prices, 'q', 'm')?.perMillionTokens).toBe(1);
     expect(priceFor(prices, 'q', 'z')).toBeNull();
   });
+
+  it('never mutates the sink: no truncate, write or delete', async () => {
+    const inner = memorySink();
+    const refuse = async () => { throw new Error('estimate must not mutate the sink'); };
+    const sink = { ...inner, truncate: refuse, write: refuse, delete: refuse };
+    const r = await estimate({ source: [{ id: 'a', text: 'hello there' }], model: fakeModel(), sink });
+    expect(r.toEmbed).toBe(1);
+  });
 });
