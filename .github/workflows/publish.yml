@@ -1,69 +1,115 @@
 name: publish-to-npm
 
 # -------------------------------------------------------------------
-# npm OIDC trusted publishing for @abmex/embedder, on a GitHub release.
-# Adapted from zautke/abmex-design-system's publish.yml for a single-package repo.
+# npm OIDC Trusted Publishing for @abmex/embedder (single-package repo).
+# Ported from zautke/abmex-design-system's publish.yml; adaption notes:
+#   - root package.json instead of packages/* workspaces
+#   - the @abmex/ui-v2 build step is kept: the react entry's devDependency
+#     is a link: into ../abmex-ui-v2, which CI reconstructs from source
+#   - create-tags-and-releases.mjs is the single-package equivalent
 #
-# One-time setup on npmjs.com (npm only accepts a trusted publisher for a package
-# that already exists, so the first 0.1.0 publish is a manual bootstrap):
+# One-time setup on npmjs.com (trusted publisher for @abmex/embedder):
 #   1. https://www.npmjs.com/package/@abmex/embedder/access
 #   2. Under "Trusted Publisher", choose "GitHub Actions" and fill in:
 #        Organization or user: zautke
 #        Repository:           abmex-embedder
 #        Workflow filename:    publish.yml
 #        Allowed actions:      npm publish
-#   3. (Recommended) Require two-factor authentication and disallow tokens.
-#   CLI equivalent (npm 11.19.1 or later, account 2FA required):
-#     npm trust github @abmex/embedder --file publish.yml \
-#       --repo zautke/abmex-embedder --allow-publish
+#   (already configured 2026-12; see npm package settings)
+#   npm trust github @abmex/embedder --file publish.yml \
+#     --repo zautke/abmex-embedder --allow-publish
 #
-# No NPM_TOKEN secret is needed: OIDC handles authentication. npm attaches a
-# provenance attestation automatically when a public repository publishes through
-# trusted publishing; do not pass --provenance for a private one.
+# No NPM_TOKEN secret is needed: OIDC handles authentication. Provenance is
+# automatic for public repositories publishing through trusted publishing.
 # The pnpm version comes from the "packageManager" field in package.json.
+#
+# Triggers:
+#   push to main           -> publishes automatically if version not on registry
+#   release published      -> validates tag/version, publishes if missing
+#   workflow_dispatch      -> manual, with optional registry override
+# Already-published versions are skipped, so re-runs and merges are safe.
+# Tags (<name>@<version>) and GitHub releases are created only for versions
+# actually published in that run.
 # -------------------------------------------------------------------
 
 on:
+  push:
+    branches: [main]
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      registry_url:
+        description: 'Optional registry URL override'
+        required: false
 
 permissions:
-  id-token: write   # OIDC token for trusted publishing
-  contents: read
+  id-token: write    # Required for OIDC token generation
+  contents: write    # Needed to create/push tags + GitHub releases
 
 concurrency:
   group: publish-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   publish:
-    # Only a published release of this repository, never a fork or any other event.
-    # (npm's trusted-publisher entry pins the repository and workflow file as well.)
-    if: github.event_name == 'release' && github.repository == 'zautke/abmex-embedder'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout repo (fetch tags & history)
+        uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          # Default persisted GITHUB_TOKEN is required so the tags/releases step can git push.
+          fetch-depth: 0
 
-      - uses: pnpm/action-setup@v6
+      - name: Resolve REGISTRY_URL (dispatch -> secret -> variable -> default)
+        id: resolve-registry
+        run: |
+          set -euo pipefail
+          INPUT_REGISTRY="${{ github.event.inputs.registry_url || '' }}"
+          SECRET_REGISTRY="${{ secrets.REGISTRY_URL || '' }}"
+          VAR_REGISTRY="${{ vars.REGISTRY_URL || '' }}"
 
-      - uses: actions/setup-node@v7
+          if [ -n "$INPUT_REGISTRY" ]; then
+            REGISTRY="$INPUT_REGISTRY"
+            SOURCE="workflow_dispatch input"
+          elif [ -n "$SECRET_REGISTRY" ]; then
+            REGISTRY="$SECRET_REGISTRY"
+            SOURCE="repository secret"
+          elif [ -n "$VAR_REGISTRY" ]; then
+            REGISTRY="$VAR_REGISTRY"
+            SOURCE="repository variable"
+          else
+            REGISTRY="https://registry.npmjs.org"
+            SOURCE="default fallback"
+          fi
+
+          echo "REGISTRY_URL=$REGISTRY" >> $GITHUB_ENV
+          echo "source=$SOURCE" >> $GITHUB_OUTPUT
+          echo "Resolved REGISTRY_URL=$REGISTRY (source: $SOURCE)"
+        shell: bash
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js 24 + pnpm cache
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
           cache: 'pnpm'
           cache-dependency-path: pnpm-lock.yaml
 
       - name: Report toolchain
-        run: echo "node $(node --version) / npm $(npm --version) / pnpm $(pnpm --version)"
+        run: |
+          echo "node $(node --version) / npm $(npm --version) / pnpm $(pnpm --version)"
+        shell: bash
 
-      # @abmex/ui-v2 is not on npm yet: build it from the public design-system
-      # repository at a pinned commit, where the devDependency link expects it.
+      # @abmex/ui-v2 is consumed via a link: devDependency into ../abmex-ui-v2:
+      # build it from the public design-system repository at a pinned commit.
       - name: Build @abmex/ui-v2 beside this checkout
         run: bash scripts/ci-ui-v2.sh --dest ../abmex-ui-v2
 
-      - run: pnpm install --frozen-lockfile
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck
         run: pnpm typecheck
@@ -77,24 +123,77 @@ jobs:
       - name: Check the package
         run: pnpm check:package
 
-      # The release tag must name the version being published (v0.1.0 for 0.1.0).
-      # A plain MAJOR.MINOR.PATCH goes under "latest"; a prerelease x.y.z-label.N goes
-      # under the dist-tag "label", so it can never become what `npm install` picks.
-      - name: Check tag and resolve dist-tag
+      # On a release event the tag must name the version being published
+      # (v0.1.0 for 0.1.0). A plain MAJOR.MINOR.PATCH goes under "latest";
+      # a prerelease x.y.z-label.N goes under the dist-tag "label".
+      - name: Resolve dist-tag
         run: |
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [ "$TAG_VERSION" != "$VERSION" ]; then
-            echo "::error::release tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
+          REF="${GITHUB_REF#refs/heads/}"
+          if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "::error::release tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
+            fi
+          fi
+          if [ "$REF" = main ] || [ "$REF" = development ]; then
+            if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+              echo "::error::$REF requires exactly MAJOR.MINOR.PATCH, got $VERSION"; exit 1
+            fi
           fi
           PRE="${VERSION#*-}"
           if [ "$PRE" = "$VERSION" ]; then TAG=latest; else TAG="${PRE%%.*}"; fi
-          echo "DIST_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "DIST_TAG=$TAG" >> $GITHUB_ENV
           echo "Version $VERSION -> dist-tag $TAG"
+        shell: bash
 
-      # OIDC trusted publishing: clear token variables so none is used.
+      # OIDC Trusted Publishing: no NODE_AUTH_TOKEN needed.
+      # Skip the version if it is already on the registry so merges and
+      # re-runs are safe. The publish is recorded to pnpm-publish-summary.json
+      # so the tags/releases step stays a no-op when nothing was published.
       - name: Publish to npm (OIDC)
         run: |
-          unset NODE_AUTH_TOKEN NPM_TOKEN NPM_CONFIG_USERCONFIG
-          pnpm publish --no-git-checks --access public --tag "$DIST_TAG"
+          set -euo pipefail
+          # Clear token envs so pnpm uses OIDC trusted publishing.
+          unset NODE_AUTH_TOKEN
+          unset NPM_TOKEN
+          unset NPM_CONFIG_USERCONFIG
+          node <<'NODE'
+          const { execFileSync, execSync } = require('child_process');
+          const fs = require('fs');
+          const registry = process.env.REGISTRY_URL;
+          const tag = process.env.DIST_TAG;
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const published = [];
+          const exists = (() => {
+            try {
+              execFileSync('npm', ['view', `${pkg.name}@${pkg.version}`, 'version', '--registry', registry], { stdio: 'pipe' });
+              return true;
+            } catch { return false; }
+          })();
+          if (exists) {
+            console.log(`skip ${pkg.name}@${pkg.version} (already on registry)`);
+          } else if (pkg.private) {
+            console.log(`skip ${pkg.name} (private)`);
+          } else {
+            console.log(`publishing ${pkg.name}@${pkg.version}`);
+            execSync(`pnpm publish --no-git-checks --access public --tag "${tag}" --registry "${registry}"`, { stdio: 'inherit' });
+            published.push({ name: pkg.name, version: pkg.version });
+          }
+          fs.writeFileSync('pnpm-publish-summary.json', JSON.stringify({ publishedPackages: published }, null, 2));
+          NODE
+        shell: bash
+
+      - name: Upload publish summary
+        if: always() && hashFiles('pnpm-publish-summary.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: pnpm-publish-summary
+          path: pnpm-publish-summary.json
+
+      - name: Create tags and GitHub release for published package
+        if: hashFiles('pnpm-publish-summary.json') != ''
+        run: node scripts/create-tags-and-releases.mjs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
