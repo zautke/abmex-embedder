@@ -58,7 +58,7 @@ jobs:
       - name: Checkout repo (fetch tags & history)
         uses: actions/checkout@v7
         with:
-          persist-credentials: false
+          # Default persisted GITHUB_TOKEN is required so the tags/releases step can git push.
           fetch-depth: 0
 
       - name: Resolve REGISTRY_URL (dispatch -> secret -> variable -> default)
