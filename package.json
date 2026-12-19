@@ -1,0 +1,121 @@
+{
+  "name": "@abmex/embedder",
+  "version": "0.1.0",
+  "description": "Decoupled embedding pipeline: text in, chunk, embed through an EmbeddingModelProvider, vectors out to a pluggable sink.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zautke/abmex-embedder.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./postgres": {
+      "import": {
+        "types": "./dist/postgres/index.d.ts",
+        "default": "./dist/postgres/index.js"
+      },
+      "require": {
+        "types": "./dist/postgres/index.d.cts",
+        "default": "./dist/postgres/index.cjs"
+      }
+    },
+    "./react": {
+      "types": "./dist/react/index.d.ts",
+      "import": "./dist/react/index.js"
+    },
+    "./eval": {
+      "import": {
+        "types": "./dist/eval/index.d.ts",
+        "default": "./dist/eval/index.js"
+      },
+      "require": {
+        "types": "./dist/eval/index.d.cts",
+        "default": "./dist/eval/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "postgres": [
+        "dist/postgres/index.d.ts"
+      ],
+      "react": [
+        "dist/react/index.d.ts"
+      ],
+      "eval": [
+        "dist/eval/index.d.ts"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsup && tsc -p tsconfig.build.json && node scripts/finish-dts.mjs --dir dist",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "pnpm typecheck && pnpm test && pnpm build",
+    "check:package": "publint run --strict --pack pnpm && attw --pack . --ignore-rules cjs-resolves-to-esm"
+  },
+  "peerDependencies": {
+    "@abmex/ui-v2": "*",
+    "pg": ">=8",
+    "react": "^19.2.0"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "@abmex/ui-v2": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21"
+  },
+  "devDependencies": {
+    "@abmex/ui-v2": "link:../abmex-ui-v2/packages/ui-v2",
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "axe-core": "^4.14.1",
+    "jsdom": "^31.2.0",
+    "pg": ">=8",
+    "publint": "^0.3.25",
+    "react": ">=18",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "packageManager": "pnpm@12.26.0"
+}
