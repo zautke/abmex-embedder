@@ -14,7 +14,7 @@ describe('EstimateConfirm accessibility', () => {
       { name: 'external', estimate: estimateReport(), ready: /Send to OpenAI and embed/ },
       { name: 'lan', estimate: estimateReport({ destination: { kind: 'lan', host: 'adagio.local:11436', label: 'Ollama on adagio' }, cost: 0 }), ready: /Embed on Ollama on adagio/ },
       { name: 'unknown', estimate: estimateReport({ destination: null, cost: null, currency: null }), ready: /Send to unknown destination/ },
-      { name: 'nothing', estimate: estimateReport({ toEmbed: 0 }), ready: /Send to OpenAI and embed/ },
+      { name: 'nothing', estimate: estimateReport({ toEmbed: 0 }), ready: /Run cleanup only/ },
     ];
     for (const s of states) {
       const { container } = render(<EstimateConfirm client={makeFakeClient({ estimate: s.estimate })} selection={sel} onConfirm={() => {}} onCancel={() => {}} />);
@@ -65,13 +65,14 @@ describe('EstimateConfirm accessibility', () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   });
 
-  it('a disabled confirm cannot be activated from the keyboard (nothing to embed)', async () => {
-    const onConfirm = vi.fn();
-    render(<EstimateConfirm client={makeFakeClient({ estimate: estimateReport({ toEmbed: 0 }) })} selection={sel} onConfirm={onConfirm} />);
+  it('a disabled confirm cannot be activated from the keyboard (start in flight)', async () => {
+    const onConfirm = vi.fn(() => new Promise<void>(() => {}));
+    render(<EstimateConfirm client={makeFakeClient({ estimate: estimateReport() })} selection={sel} onConfirm={onConfirm} />);
     const confirm = (await screen.findByRole('button', { name: /Send to OpenAI and embed/ })) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(confirm.disabled).toBe(true));
     fireEvent.keyDown(confirm, { key: 'Enter' });
     fireEvent.keyUp(confirm, { key: 'Enter' });
-    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

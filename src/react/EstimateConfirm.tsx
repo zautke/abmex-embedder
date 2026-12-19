@@ -145,11 +145,16 @@ export function EstimateConfirm({ client, selection, onConfirm, onCancel, classN
           {dest.host ? ` (${dest.host})` : ''}.
         </div>
       )}
-      {nothing && <Text as="p">Nothing to embed: every chunk is already stored for this model.</Text>}
+      {nothing && (
+        <Text as="p">
+          Nothing to embed: every chunk is already stored for this model. Running now sends no text; it only removes
+          stored rows of items that have become shorter.
+        </Text>
+      )}
       {confirmError && <div role="alert">Could not start: {confirmError}</div>}
       <div className="mt-3 flex gap-2">
-        <Button variant="solid" isDisabled={nothing || confirming || confirmed === report} onPress={() => confirm(load.selection, report)}>
-          {dest.button}
+        <Button variant="solid" isDisabled={confirming || confirmed === report} onPress={() => confirm(load.selection, report)}>
+          {nothing ? 'Run cleanup only' : dest.button}
         </Button>
         {onCancel && (
           <Button variant="outline" isDisabled={confirming} onPress={onCancel}>

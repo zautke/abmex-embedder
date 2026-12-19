@@ -64,6 +64,10 @@ export async function* prepareChunks(
   context: EmbedOptions['context'],
   onItem: (item: SourceItem, chunkCount: number) => void | Promise<void>
 ): AsyncGenerator<PreparedChunk> {
+  // The model prepends its document prefix to every input, so it counts toward cost
+  // and the batch token budget. It is counted here only; the text handed to the model
+  // stays unprefixed so the prefix is never applied twice.
+  const prefix = space.prefixes?.document ?? '';
   for await (const item of source) {
     const chunks = chunkText(item.text, space.chunk);
     await onItem(item, chunks.length);
@@ -74,7 +78,7 @@ export async function* prepareChunks(
         item,
         chunk,
         embedText,
-        tokens: header ? countTokens(embedText) : chunk.tokens,
+        tokens: header || prefix ? countTokens(prefix + embedText) : chunk.tokens,
         key: { itemId: item.id, chunkIndex: chunk.index, contentHash: await contentHash(embedText) },
       };
     }

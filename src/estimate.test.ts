@@ -51,6 +51,14 @@ describe('estimate', () => {
     await expect(estimate({ source: items, model: fakeModel(), context })).rejects.toThrow(/contextId/);
   });
 
+  it('counts the model\'s document prefix in tokens, once per chunk', async () => {
+    const prefixes = { document: 'search_document: ', query: 'search_query: ' };
+    const plain = await estimate({ source: items, model: fakeModel() });
+    const prefixed = await estimate({ source: items, model: fakeModel({ prefixes }) });
+    expect(prefixed.chunks).toBe(plain.chunks);
+    expect(prefixed.tokens).toBeGreaterThanOrEqual(plain.tokens + plain.chunks);
+  });
+
   it('priceFor prefers provider/model, then bare model', () => {
     const prices = { m: { perMillionTokens: 1, currency: 'USD' }, 'p/m': { perMillionTokens: 2, currency: 'EUR' } };
     expect(priceFor(prices, 'p', 'm')?.perMillionTokens).toBe(2);

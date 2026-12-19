@@ -89,15 +89,17 @@ describe('EstimateConfirm', () => {
     await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(2));
   });
 
-  it('cannot confirm when there is nothing to embed', async () => {
+  it('with nothing to embed, offers a cleanup-only run that still needs an explicit click', async () => {
     const client = makeFakeClient({ estimate: estimateReport({ toEmbed: 0, cost: 0 }) });
     const onConfirm = vi.fn();
     render(<EstimateConfirm client={client} selection={sel} onConfirm={onConfirm} />);
-    await screen.findByText(/Nothing to embed/);
-    const button = screen.getByRole('button', { name: /and embed/ }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
+    await screen.findByText(/Nothing to embed.*sends no text/);
+    expect(screen.queryByRole('button', { name: /and embed/ })).toBeNull();
+    const button = screen.getByRole('button', { name: 'Run cleanup only' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
     expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1));
   });
 
   it('has no confirm button while estimating, and shows a retryable error when the estimate fails (deliberate failure)', async () => {
