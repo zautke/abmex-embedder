@@ -87,7 +87,7 @@ console.log(sidecar.destination?.().kind); // 'external' until you say otherwise
 
 | Provider | Call | Notes |
 |---|---|---|
-| Ollama | `ollama({ baseUrl, keepAlive?, timeoutMs?, fetch? })` | Always sends `truncate: false`, so over-long input fails with `EmbedError.info.truncation` instead of being clipped. Knows bge-m3, mxbai-embed-large, nomic-embed-text-v2-moe and embeddinggemma (width, prefixes, limits). |
+| Ollama | `ollama({ baseUrl, keepAlive?, timeoutMs?, healthTimeoutMs?, fetch? })` | Always sends `truncate: false`, so over-long input fails with `EmbedError.info.truncation` instead of being clipped. Knows bge-m3, mxbai-embed-large, nomic-embed-text-v2-moe and embeddinggemma (width, prefixes, limits). |
 | OpenAI and compatible servers | `openai({ apiKey, baseUrl, timeoutMs?, fetch? })` | `baseUrl` is required. Sends `dimensions` for text-embedding-3 models. Reads `Retry-After` (seconds or HTTP date) into `EmbedError.info.retryAfterSeconds`. |
 | chatgpt-index sidecar | `sidecarHttp({ baseUrl, expectModel?, destination?, timeoutMs?, fetch? })` | Calls `POST /embed/batch` and `GET /health`, never `/store` or `/store/batch`. Set `expectModel`: a sidecar running another model throws before any text is sent. |
 | Vercel AI SDK | `fromAiSdk(model, { dimensions, prefixes?, maxInputTokens?, maxBatch?, timeoutMs? })` | Returns an `EmbeddingModel` directly. |
