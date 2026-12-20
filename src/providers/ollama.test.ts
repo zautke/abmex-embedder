@@ -149,4 +149,33 @@ describe('ollama provider', () => {
     expect(ollama({ baseUrl: 'http://adagio.local:11436' }).destination!()).toMatchObject({ kind: 'lan', host: 'adagio.local:11436' });
     expect(ollama({ baseUrl: 'https://ollama.example.com' }).destination!()).toMatchObject({ kind: 'external', host: 'ollama.example.com' });
   });
+
+  describe('healthTimeoutMs', () => {
+    const slowTags = (ms: number) =>
+      vi.fn((_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolve, reject) => {
+          const timer = setTimeout(() => resolve(json({ models: [{ name: 'bge-m3:567m' }] })), ms);
+          init?.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('aborted', 'AbortError')); });
+        })
+      );
+
+    it('defaults to 5000 ms: a model list answering in 150 ms is healthy', async () => {
+      const m = ollama({ baseUrl: BASE, fetch: slowTags(150) as unknown as typeof fetch }).embeddingModel('bge-m3:567m');
+      await expect(m.health!()).resolves.toMatchObject({ ok: true, modelPresent: true });
+    });
+
+    it('negative: a list slower than healthTimeoutMs reports unhealthy', async () => {
+      const m = ollama({ baseUrl: BASE, healthTimeoutMs: 50, fetch: slowTags(300) as unknown as typeof fetch }).embeddingModel('bge-m3:567m');
+      await expect(m.health!()).resolves.toMatchObject({ ok: false });
+    });
+
+    it('a raised healthTimeoutMs lets a slow list through', async () => {
+      const m = ollama({ baseUrl: BASE, healthTimeoutMs: 1_000, fetch: slowTags(300) as unknown as typeof fetch }).embeddingModel('bge-m3:567m');
+      await expect(m.health!()).resolves.toMatchObject({ ok: true, modelPresent: true });
+    });
+
+    it('refuses a non-positive healthTimeoutMs', () => {
+      expect(() => ollama({ baseUrl: BASE, healthTimeoutMs: 0 })).toThrow(/healthTimeoutMs/);
+    });
+  });
 });

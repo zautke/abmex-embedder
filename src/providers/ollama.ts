@@ -10,6 +10,12 @@ export interface OllamaOptions {
   keepAlive?: string | number;
   /** Per-request timeout. Default 120000. */
   timeoutMs?: number;
+  /**
+   * Timeout of the model-list request (`/api/tags`) behind `health()` and `listModels()`.
+   * Default 5000. Raise it for a daemon whose model store is slow to list (for example a
+   * models folder on a network or host-shared mount); embedding requests use `timeoutMs`.
+   */
+  healthTimeoutMs?: number;
   fetch?: typeof fetch;
 }
 
@@ -76,11 +82,13 @@ interface EmbedBody {
 export function ollama(options: OllamaOptions): EmbeddingModelProvider {
   const baseUrl = cleanBaseUrl(options.baseUrl, 'ollama');
   const timeoutMs = options.timeoutMs ?? 120_000;
+  const healthTimeoutMs = options.healthTimeoutMs ?? 5_000;
+  if (!Number.isFinite(healthTimeoutMs) || healthTimeoutMs <= 0) throw new Error('ollama: healthTimeoutMs must be a positive number');
   const host = hostOf(baseUrl);
   const http = { label: 'ollama', timeoutMs, fetch: options.fetch };
 
   const tags = async (): Promise<{ status: number; models: Array<{ name?: string; model?: string }> }> => {
-    const r = await requestJson(`${baseUrl}/api/tags`, {}, { ...http, timeoutMs: Math.min(timeoutMs, 5_000) });
+    const r = await requestJson(`${baseUrl}/api/tags`, {}, { ...http, timeoutMs: Math.min(timeoutMs, healthTimeoutMs) });
     return { status: r.status, models: (r.json as TagsBody | null)?.models ?? [] };
   };
   const present = (models: Array<{ name?: string; model?: string }>, id: string): boolean =>
