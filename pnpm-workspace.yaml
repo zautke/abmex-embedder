@@ -2,4 +2,5 @@
 allowBuilds:
   esbuild: true
 minimumReleaseAgeExclude:
-  - '@abmex/ui-v2@0.19.0'
+  - '@abmex/ui-v2@0.0.20'
+  - '@abmex/themes@0.0.20'

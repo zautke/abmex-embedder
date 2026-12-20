@@ -6,6 +6,20 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-20
+
+### Changed
+
+- Re-slot the npm version one place down (owner decision 2026-12-19/20, `X.Y.Z` becomes `0.X.Y`) so old merge bumps become patches and promotions become minors (`chore/version-reslot`)
+
+  | Old | New | npm action |
+  |---|---|---|
+  | `0.1.0` | `0.0.1` | republished from its release commit `4284b9b` on the publish-source branch `chore/republish-0.0.1` (never merged); unpublish `0.1.0` |
+  | `0.2.0` (never published) and the interim `0.1.1` (published by the `fix/semver-and-dev-publish` merge) | `0.0.2` | published from `development` on merge of this change; unpublish `0.1.1` |
+
+  - `@abmex/ui-v2` moves to `0.0.20` (npm re-slot of `0.19.0`/`0.20.0`): dev dependency `^0.0.20`, optional peer `>=0.0.20`; `@abmex/themes@0.0.20` and `@abmex/ui-v2@0.0.20` are release-age exempt in `pnpm-workspace.yaml`
+  - 21 · chore(release): 0.0.2
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed
@@ -38,6 +52,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
   - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
 
-[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...HEAD
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.2...HEAD
+[0.0.2]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...%40abmex%2Fembedder%400.0.2
 [0.1.1]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...%40abmex%2Fembedder%400.1.1
 [0.1.0]: https://github.com/zautke/abmex-embedder/tree/v0.1.0
