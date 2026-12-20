@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- `ollama({ healthTimeoutMs })`: the model-list request behind `health()` and `listModels()` takes its own timeout (default 5000 ms, unchanged), for daemons whose model store is slow to list (`feat/ollama-health-timeout`)
+
 ## [0.0.2] - 2026-12-20
 
 ### Changed
