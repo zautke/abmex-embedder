@@ -31,8 +31,9 @@ name: publish-to-npm
 # -------------------------------------------------------------------
 
 on:
+  # Org rule: every merge into development, main or release publishes.
   push:
-    branches: [main]
+    branches: [development, main, release]
   release:
     types: [published]
   workflow_dispatch:
@@ -123,7 +124,11 @@ jobs:
       - name: Resolve dist-tag
         run: |
           set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
+          # The project file holds the org version as npm projects it: X.Y.Z+BUILD.
+          # npm drops build metadata, so publish X.Y.Z (set here only, never committed).
+          FULL=$(node -p "require('./package.json').version")
+          VERSION="${FULL%%+*}"
+          npm pkg set version="$VERSION"
           REF="${GITHUB_REF#refs/heads/}"
           if [ "${GITHUB_EVENT_NAME}" = "release" ]; then
             TAG_VERSION="${GITHUB_REF_NAME#v}"
@@ -131,9 +136,9 @@ jobs:
               echo "::error::release tag $GITHUB_REF_NAME does not match package.json version $VERSION"; exit 1
             fi
           fi
-          if [ "$REF" = main ] || [ "$REF" = development ]; then
-            if ! echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-              echo "::error::$REF requires exactly MAJOR.MINOR.PATCH, got $VERSION"; exit 1
+          if [ "$REF" = main ] || [ "$REF" = development ] || [ "$REF" = release ]; then
+            if ! echo "$FULL" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(\+[0-9]+)?$'; then
+              echo "::error::$REF requires MAJOR.MINOR.PATCH[+BUILD] with no branch suffix, got $FULL"; exit 1
             fi
           fi
           PRE="${VERSION#*-}"
