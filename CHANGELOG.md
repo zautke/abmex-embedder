@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0
+
+- `@abmex/ui-v2` is now consumed from npm (0.19.0) instead of a local checkout link. `./react` installs from npm for everyone: `pnpm add @abmex/embedder @abmex/ui-v2 react react-dom`. The optional peer range is `>=0.19.0`.
+- CI no longer builds `@abmex/ui-v2` from the design-system repository; `scripts/ci-ui-v2.sh` is removed. The test config no longer needs its React dedupe and react-aria inline workarounds, which existed only for the linked checkout.
+
 ## 0.1.0
 
 First release.
