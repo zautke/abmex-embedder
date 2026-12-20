@@ -188,7 +188,7 @@ When a re-run finds that an item now has fewer chunks, the pipeline removes the 
 
 `@abmex/embedder/react` holds four components: `EmbedderPanel` (pick a model, review the estimate, confirm, watch the run) and its parts `EmbeddingModelPicker`, `EstimateConfirm` and `EmbedProgress`. They ship no URLs and no store: you implement `EmbedderUiClient` over your own API.
 
-**`./react` needs `@abmex/ui-v2` and React 19.2 or newer installed by you.** The components are built on `@abmex/ui-v2`, which is an optional peer dependency of this package, not a dependency, and the root entry never imports it. `@abmex/ui-v2` is not published to npm yet, so `./react` cannot be installed from npm until it is; until then use it from a checkout where `@abmex/ui-v2` is linked. The other three entry points have no such requirement. `./react` is ESM only (`@abmex/ui-v2` has no CommonJS build).
+**`./react` needs `@abmex/ui-v2` and React 19.2 or newer installed by you.** The components are built on `@abmex/ui-v2`, which is an optional peer dependency of this package, not a dependency, and the root entry never imports it. Install it with `pnpm add @abmex/ui-v2 react react-dom` (version 0.19.0 or newer). The other three entry points have no such requirement. `./react` is ESM only (`@abmex/ui-v2` has no CommonJS build).
 
 ```tsx
 import { EmbedderPanel } from '@abmex/embedder/react';

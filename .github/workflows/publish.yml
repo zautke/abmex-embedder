@@ -4,8 +4,6 @@ name: publish-to-npm
 # npm OIDC Trusted Publishing for @abmex/embedder (single-package repo).
 # Ported from zautke/abmex-design-system's publish.yml; adaption notes:
 #   - root package.json instead of packages/* workspaces
-#   - the @abmex/ui-v2 build step is kept: the react entry's devDependency
-#     is a link: into ../abmex-ui-v2, which CI reconstructs from source
 #   - create-tags-and-releases.mjs is the single-package equivalent
 #
 # One-time setup on npmjs.com (trusted publisher for @abmex/embedder):
@@ -103,10 +101,6 @@ jobs:
           echo "node $(node --version) / npm $(npm --version) / pnpm $(pnpm --version)"
         shell: bash
 
-      # @abmex/ui-v2 is consumed via a link: devDependency into ../abmex-ui-v2:
-      # build it from the public design-system repository at a pinned commit.
-      - name: Build @abmex/ui-v2 beside this checkout
-        run: bash scripts/ci-ui-v2.sh --dest ../abmex-ui-v2
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile

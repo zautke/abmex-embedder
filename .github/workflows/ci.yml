@@ -31,10 +31,6 @@ jobs:
           cache: 'pnpm'
           cache-dependency-path: pnpm-lock.yaml
 
-      # @abmex/ui-v2 is not on npm yet: build it from the public design-system
-      # repository at a pinned commit, where the devDependency link expects it.
-      - name: Build @abmex/ui-v2 beside this checkout
-        run: bash scripts/ci-ui-v2.sh --dest ../abmex-ui-v2
 
       - run: pnpm install --frozen-lockfile
 
