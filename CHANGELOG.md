@@ -1,25 +1,38 @@
 # Changelog
 
-## 0.2.0
+All notable changes to this project are documented in this file.
 
-- `@abmex/ui-v2` is now consumed from npm (0.19.0) instead of a local checkout link. `./react` installs from npm for everyone: `pnpm add @abmex/embedder @abmex/ui-v2 react react-dom`. The optional peer range is `>=0.19.0`.
-- CI no longer builds `@abmex/ui-v2` from the design-system repository; `scripts/ci-ui-v2.sh` is removed. The test config no longer needs its React dedupe and react-aria inline workarounds, which existed only for the linked checkout.
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/). Versions follow the org versioning protocol (`<major>.<minor>.<patch>.<build>`; npm publishes `<major>.<minor>.<patch>`).
 
-## 0.1.0
+## [Unreleased]
 
-First release.
+### Changed
 
-- Pipeline: `embed()` streams a source, chunks it (cl100k, 512/64 by default), embeds through an `EmbeddingModelProvider`, and writes to a `VectorSink`. `estimate()` returns chunks, tokens and cost for the spend gate.
-- Spaces: every write, read and query-cache entry is scoped by a space fingerprint, so vectors from different models or settings never mix. Rows are keyed by content hash; changed text replaces its row and a shortened item has its stale tail removed.
-- Providers: `ollama`, `openai`, `sidecarHttp`, `fromAiSdk` (AI SDK embedding spec V4). Over-long input is an error, never truncated; error messages are redacted so input text and keys do not reach logs.
-- `./postgres`: pgvector sink (`vector` or `halfvec`) with DDL helpers. `./eval`: recall@k, MRR, nDCG, leakage check, paired randomization test.
-- `./react`: `EmbeddingModelPicker`, `EstimateConfirm`, `EmbedProgress`, `EmbedderPanel` on `@abmex/ui-v2` (ESM only; needs `@abmex/ui-v2` installed by the consumer).
-- Packaging: ESM and CommonJS builds with `.d.ts` and `.d.cts`; publint and Are The Types Wrong clean.
+- Version scheme moved to the org protocol (patch per task merge, build per commit) and the publish workflow publishes on every merge into `development`, `main` or `release`; the 0.2.0 merge below is renumbered 0.1.1 because 0.2.0 was never published (`fix/semver-and-dev-publish`)
+- Consume `@abmex/ui-v2` 0.19.0 from npm instead of a local checkout link (optional peer `>=0.19.0`); CI no longer builds ui-v2 from source and the linked-copy test workarounds are removed. Merged 2026-12-19 as 0.2.0 under the superseded rule (`chore/ui-v2-from-npm`)
+  - 13 · [d890d21](https://github.com/zautke/abmex-embedder/commit/d890d21) chore: consume @abmex/ui-v2 from npm; release 0.2.0
+- npm OIDC trusted-publishing workflow ported from the design system (`chore/publish-oidc-sync`)
+  - 10 · [c78ab40](https://github.com/zautke/abmex-embedder/commit/c78ab40) ci: port OIDC publish workflow from design-system
+  - 11 · [f800ad3](https://github.com/zautke/abmex-embedder/commit/f800ad3) ci(publish): keep default persisted GITHUB_TOKEN so the tags step can push
 
-### Commits
-- 3ad6e36 fix: count the document prefix in tokens; allow cleanup-only runs
-- b56f361 ci: allow the esbuild install script so a clean install succeeds
-- 20d79a7 fix: review pass — stale-row removal, safer providers, spend gate, packaging
-- 8187316 feat: core pipeline, providers, postgres sink, eval and react entries
-- 0fc20b0 feat: scaffold package and freeze the contract in src/types.ts
-- 6cde6a1 docs: approved design for @abmex/embedder
+## [0.1.0] - 2026-12-19
+
+### Added
+
+- First release of `@abmex/embedder` (`feat/initial-package`):
+  - Pipeline: `embed()` streams a source, chunks it (cl100k, 512/64 by default), embeds through an `EmbeddingModelProvider`, and writes to a `VectorSink`. `estimate()` returns chunks, tokens and cost for the spend gate.
+  - Spaces: every write, read and query-cache entry is scoped by a space fingerprint, so vectors from different models or settings never mix. Rows are keyed by content hash; changed text replaces its row and a shortened item has its stale tail removed.
+  - Providers: `ollama`, `openai`, `sidecarHttp`, `fromAiSdk` (AI SDK embedding spec V4). Over-long input is an error, never truncated; error messages are redacted so input text and keys do not reach logs.
+  - `./postgres`: pgvector sink (`vector` or `halfvec`) with DDL helpers. `./eval`: recall@k, MRR, nDCG, leakage check, paired randomization test.
+  - `./react`: `EmbeddingModelPicker`, `EstimateConfirm`, `EmbedProgress`, `EmbedderPanel` on `@abmex/ui-v2` (ESM only; needs `@abmex/ui-v2` installed by the consumer).
+  - Packaging: ESM and CommonJS builds with `.d.ts` and `.d.cts`; publint and Are The Types Wrong clean.
+  - 2 · [6cde6a1](https://github.com/zautke/abmex-embedder/commit/6cde6a1) docs: approved design for @abmex/embedder
+  - 3 · [0fc20b0](https://github.com/zautke/abmex-embedder/commit/0fc20b0) feat: scaffold package and freeze the contract in src/types.ts
+  - 4 · [8187316](https://github.com/zautke/abmex-embedder/commit/8187316) feat: core pipeline, providers, postgres sink, eval and react entries
+  - 5 · [20d79a7](https://github.com/zautke/abmex-embedder/commit/20d79a7) fix: review pass — stale-row removal, safer providers, spend gate, packaging
+  - 6 · [b56f361](https://github.com/zautke/abmex-embedder/commit/b56f361) ci: allow the esbuild install script so a clean install succeeds
+  - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
+  - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
+
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/zautke/abmex-embedder/tree/v0.1.0
