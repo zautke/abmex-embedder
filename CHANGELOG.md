@@ -6,9 +6,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Changed
 
 - Version scheme moved to the org protocol (patch per task merge, build per commit) and the publish workflow publishes on every merge into `development`, `main` or `release`; the 0.2.0 merge below is renumbered 0.1.1 because 0.2.0 was never published (`fix/semver-and-dev-publish`)
+  - 15 · [4428a9d](https://github.com/zautke/abmex-embedder/commit/4428a9d) docs(changelog): Keep a Changelog format; task bullet for the version-scheme fix
+  - 16 · [3d722e2](https://github.com/zautke/abmex-embedder/commit/3d722e2) ci(publish): publish on every merge into development, main or release
 - Consume `@abmex/ui-v2` 0.19.0 from npm instead of a local checkout link (optional peer `>=0.19.0`); CI no longer builds ui-v2 from source and the linked-copy test workarounds are removed. Merged 2026-12-19 as 0.2.0 under the superseded rule (`chore/ui-v2-from-npm`)
   - 13 · [d890d21](https://github.com/zautke/abmex-embedder/commit/d890d21) chore: consume @abmex/ui-v2 from npm; release 0.2.0
 - npm OIDC trusted-publishing workflow ported from the design system (`chore/publish-oidc-sync`)
@@ -34,5 +38,6 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
   - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
 
-[Unreleased]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...HEAD
+[0.1.1]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...%40abmex%2Fembedder%400.1.1
 [0.1.0]: https://github.com/zautke/abmex-embedder/tree/v0.1.0
