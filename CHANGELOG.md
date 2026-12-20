@@ -6,9 +6,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-12-20
+
 ### Added
 
 - `ollama({ healthTimeoutMs })`: the model-list request behind `health()` and `listModels()` takes its own timeout (default 5000 ms, unchanged), for daemons whose model store is slow to list (`feat/ollama-health-timeout`)
+  - 23 · [a9c5120](https://github.com/zautke/abmex-embedder/commit/a9c5120) docs(changelog): task bullet for the Ollama health timeout option
+  - 24 · [3870af9](https://github.com/zautke/abmex-embedder/commit/3870af9) feat(ollama): healthTimeoutMs option for the model-list request
 
 ## [0.0.2] - 2026-12-20
 
@@ -56,7 +60,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
   - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
 
-[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.2...HEAD
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.3...HEAD
+[0.0.3]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.2...%40abmex%2Fembedder%400.0.3
 [0.0.2]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...%40abmex%2Fembedder%400.0.2
 [0.1.1]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...%40abmex%2Fembedder%400.1.1
 [0.1.0]: https://github.com/zautke/abmex-embedder/tree/v0.1.0

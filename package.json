@@ -1,6 +1,6 @@
 {
   "name": "@abmex/embedder",
-  "version": "0.0.2+21",
+  "version": "0.0.3+25",
   "description": "Decoupled embedding pipeline: text in, chunk, embed through an EmbeddingModelProvider, vectors out to a pluggable sink.",
   "license": "MIT",
   "type": "module",
