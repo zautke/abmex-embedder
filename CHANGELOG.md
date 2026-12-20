@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+
+- Re-slot the npm version one place down (owner decision 2026-12-19/20, `X.Y.Z` becomes `0.X.Y`): `0.1.0` becomes `0.0.1`, and the unpublished `0.1.1` and `0.2.0` work is folded into it (`chore/version-reslot`)
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed
