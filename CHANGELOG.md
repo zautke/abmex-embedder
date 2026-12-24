@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+
+- The development pin on `@abmex/ui-v2` moves from 0.0.20 to 0.0.39, so the React parts are built and tested against the current design system. The published peer range (`>=0.0.20`) is unchanged. `chore/ui-v2-pin`
+
 ## [0.0.3] - 2026-12-20
 
 ### Added
