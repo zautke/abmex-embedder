@@ -6,6 +6,15 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.0.4] - 2026-12-24
+
+### Changed
+
+- The development pin on `@abmex/ui-v2` moves from 0.0.20 to 0.0.39, so the React parts are built and tested against the current design system. The published peer range (`>=0.0.20`) is unchanged. `chore/ui-v2-pin`
+- ui v2 pin (`chore/ui-v2-pin`)
+  - 27 · [d129ee7](https://github.com/zautke/abmex-embedder/commit/d129ee74182773b697da57204af00a12d10afba4) docs(changelog): task bullet for chore/ui-v2-pin
+  - 28 · [37b9a4f](https://github.com/zautke/abmex-embedder/commit/37b9a4f1410a646b216f4f0b7dd5b76bdfc08810) build(deps): development pin on @abmex/ui-v2 0.0.39
+
 ## [0.0.3] - 2026-12-20
 
 ### Added
@@ -60,7 +69,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
   - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
 
-[Unreleased]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.3...HEAD
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/v0.0.4...HEAD
+[0.0.4]: https://github.com/zautke/abmex-embedder/releases/tag/v0.0.4
 [0.0.3]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.2...%40abmex%2Fembedder%400.0.3
 [0.0.2]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...%40abmex%2Fembedder%400.0.2
 [0.1.1]: https://github.com/zautke/abmex-embedder/compare/v0.1.0...%40abmex%2Fembedder%400.1.1
