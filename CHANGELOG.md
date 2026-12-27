@@ -9,6 +9,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Fixed
 
 - Findings of the review of `development` for `main`: `sidecarHttp` refuses a model id that differs from `expectModel` before any text is sent; a query that joined another caller's request in flight ends when its own signal aborts; `createIndexSql` keeps index names of different spaces apart on long table names. `fix/main-review-findings`
+- main review findings (`fix/main-review-findings`)
+  - 31 · [e8f17a0](https://github.com/zautke/abmex-embedder/commit/e8f17a041a3da7124c534f74a1926af5ebbbf60c) docs(changelog): task bullet for fix/main-review-findings
 
 ## [0.0.4] - 2026-12-24
 

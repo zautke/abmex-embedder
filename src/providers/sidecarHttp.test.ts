@@ -83,6 +83,14 @@ describe('sidecarHttp', () => {
     expect(paths(f)).toEqual(['/health']);
   });
 
+  it('refuses a selected model other than expectModel before anything is sent (negative test: mislabelled space)', async () => {
+    const f = server({ health: () => health('actual-model'), batch: () => batch(1, 1, 'actual-model') });
+    const m = sidecarHttp({ baseUrl: BASE, fetch: f as unknown as typeof fetch, expectModel: 'actual-model' }).embeddingModel('different-model', { dimensions: 1 });
+    await expect(m.embed(['a'])).rejects.toThrow(/different-model was selected, but this provider expects actual-model/);
+    expect(paths(f)).toEqual([]);
+    expect((await m.health!()).modelPresent).toBe(false);
+  });
+
   it('checks again after a mismatch, so a fixed sidecar is picked up', async () => {
     let provider = 'fastembed/BAAI/bge-base-en-v1.5';
     const f = server({ health: () => health(provider) });
