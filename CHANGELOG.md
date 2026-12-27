@@ -12,6 +12,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - main review findings (`fix/main-review-findings`)
   - 31 · [e8f17a0](https://github.com/zautke/abmex-embedder/commit/e8f17a041a3da7124c534f74a1926af5ebbbf60c) docs(changelog): task bullet for fix/main-review-findings
   - 32 · [b48c07d](https://github.com/zautke/abmex-embedder/commit/b48c07d3e85f19e29ab287c3536a3e3c3e46f87d) fix(sidecar): refuse a model id other than expectModel before any text is sent
+  - 33 · [2c68ac1](https://github.com/zautke/abmex-embedder/commit/2c68ac1fc5309fa6ec203f94d7c08f1b37489b2e) fix(query-cache): a joined query is released by its own abort signal
 
 ## [0.0.4] - 2026-12-24
 

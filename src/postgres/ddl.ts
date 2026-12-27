@@ -53,6 +53,13 @@ export interface HnswIndexOptions {
   name?: string;
 }
 
+/** 32-bit FNV-1a as eight hex digits: a short, synchronous name suffix, not a security hash. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of text) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
 /** SQL for an HNSW index over the sink table (whole table or one space). */
 export function createIndexSql(config: PostgresTableConfig, options: HnswIndexOptions): string {
   const t = resolveTable(config);
@@ -73,9 +80,12 @@ export function createIndexSql(config: PostgresTableConfig, options: HnswIndexOp
   const scopeValue = options.space ? t.scopeValue(options.space) : null;
   let name = options.name;
   if (name === undefined) {
-    name = `${t.tableName}_hnsw`;
+    const base = `${t.tableName}_hnsw`;
+    name = base;
     if (scopeValue !== null) name += `_${String(scopeValue).toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
-    name = name.slice(0, 63);
+    // Postgres keeps 63 characters. When fewer than 16 of the space would survive, two spaces could
+    // share a name and IF NOT EXISTS would skip the second index: end the name in a hash instead.
+    if (name.length > 63) name = 63 - base.length > 16 ? name.slice(0, 63) : `${name.slice(0, 54)}_${fnv1a(name)}`;
   }
   const where = scopeValue === null ? '' : ` WHERE (${t.scope} = ${literal(scopeValue)})`;
   return (
