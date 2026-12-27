@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+
+- Findings of the review of `development` for `main`: `sidecarHttp` refuses a model id that differs from `expectModel` before any text is sent; a query that joined another caller's request in flight ends when its own signal aborts; `createIndexSql` keeps index names of different spaces apart on long table names. `fix/main-review-findings`
+
 ## [0.0.4] - 2026-12-24
 
 ### Changed
