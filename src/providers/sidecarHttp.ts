@@ -110,6 +110,9 @@ export function sidecarHttp(options: SidecarHttpOptions): EmbeddingModelProvider
         async embed(texts: string[], call: EmbedCallOptions = {}): Promise<EmbedResult> {
           if (texts.length === 0) return { vectors: [], responseModel: null, tokens: null, httpStatus: null, retries: 0 };
           checkBatch(texts, maxBatch, 'sidecar');
+          if (expected !== null && name !== expected) {
+            throw new EmbedError(`sidecar: model ${modelId} was selected, but this provider expects ${options.expectModel}; its vectors would be stored under the wrong model`, { httpStatus: null, retries: 0, truncation: false });
+          }
           await verifyModel(call.signal); // before any text is sent
           const res = await requestJson(
             `${baseUrl}/embed/batch`,
@@ -131,7 +134,7 @@ export function sidecarHttp(options: SidecarHttpOptions): EmbeddingModelProvider
         async health(): Promise<ProviderHealth> {
           try {
             const { status, provider } = await readHealth();
-            return { ok: true, host, httpStatus: status, modelPresent: provider === null ? null : sidecarModelName(provider) === (expected ?? name) };
+            return { ok: true, host, httpStatus: status, modelPresent: provider === null ? null : sidecarModelName(provider) === name };
           } catch (err) {
             return { ok: false, host, httpStatus: err instanceof EmbedError ? err.info.httpStatus : null, modelPresent: null };
           }

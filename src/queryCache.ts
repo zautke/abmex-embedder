@@ -64,12 +64,24 @@ export function createQueryCache(options: QueryCacheOptions): QueryCache {
   };
 }
 
+/** `shared`, or a rejection as soon as `signal` aborts; the shared request itself goes on. */
+function untilAborted<T>(shared: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) return shared;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener('abort', abort, { once: true });
+    shared.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
+}
+
 /**
  * Embed one query in `space`, through `cache` when given. Throws when the model is
  * not the space's model (provider, model id, width and prefixes: the model applies its
  * own query prefix, so a different prefix gives incomparable vectors), or returns other
  * than one finite vector of the space's width. A caller that joined another caller's
- * in-flight request is not failed by that caller's abort: it retries on its own.
+ * in-flight request is not failed by that caller's abort: it retries on its own. Its own
+ * abort releases it at once.
  */
 export async function embedQuery(
   model: EmbeddingModel,
@@ -87,7 +99,7 @@ export async function embedQuery(
   }
   const cached = cache?.get(space, 'query', text);
   if (cached) {
-    return cached.catch((error: unknown) => {
+    return untilAborted(cached, options.signal).catch((error: unknown) => {
       // The shared request was aborted by whoever started it, not by this caller.
       if (classifyFailure(error) === 'aborted' && !options.signal?.aborted) return embedQuery(model, space, text, cache, options);
       throw error;

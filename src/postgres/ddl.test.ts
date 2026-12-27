@@ -107,6 +107,14 @@ describe('createIndexSql', () => {
     expect(name.startsWith('embeddings_768_hnsw_abab')).toBe(true);
   });
 
+  it('keeps the index names of different spaces apart on a long table name', () => {
+    const name = (options: { space?: EmbeddingSpace }) =>
+      /INDEX IF NOT EXISTS "([^"]+)"/.exec(createIndexSql({ ...cev, table: 'e'.repeat(60) }, { hnsw: { m: 16, efConstruction: 64 }, ...options }))![1]!;
+    const names = [name({}), name({ space }), name({ space: { ...space, label: 'other' } as EmbeddingSpace })];
+    expect(new Set(names).size).toBe(3);
+    expect(names.every((n) => n.length <= 63)).toBe(true);
+  });
+
   it('refuses HNSW options outside pgvector limits', () => {
     expect(() => createIndexSql(cev, { hnsw: { m: 1, efConstruction: 64 } })).toThrow(/m must/);
     expect(() => createIndexSql(cev, { hnsw: { m: 101, efConstruction: 1000 } })).toThrow(/m must/);

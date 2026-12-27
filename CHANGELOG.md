@@ -6,6 +6,17 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.0.5] - 2026-12-26
+
+### Fixed
+
+- Findings of the review of `development` for `main`: `sidecarHttp` refuses a model id that differs from `expectModel` before any text is sent; a query that joined another caller's request in flight ends when its own signal aborts; `createIndexSql` keeps index names of different spaces apart on long table names. `fix/main-review-findings`
+- main review findings (`fix/main-review-findings`)
+  - 31 · [e8f17a0](https://github.com/zautke/abmex-embedder/commit/e8f17a041a3da7124c534f74a1926af5ebbbf60c) docs(changelog): task bullet for fix/main-review-findings
+  - 32 · [b48c07d](https://github.com/zautke/abmex-embedder/commit/b48c07d3e85f19e29ab287c3536a3e3c3e46f87d) fix(sidecar): refuse a model id other than expectModel before any text is sent
+  - 33 · [2c68ac1](https://github.com/zautke/abmex-embedder/commit/2c68ac1fc5309fa6ec203f94d7c08f1b37489b2e) fix(query-cache): a joined query is released by its own abort signal
+  - 34 · [f0f115f](https://github.com/zautke/abmex-embedder/commit/f0f115f606ee586183a5c99230de384390ed4d8a) fix(postgres): index names of different spaces stay apart on long table names
+
 ## [0.0.4] - 2026-12-24
 
 ### Changed
@@ -69,7 +80,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
   - 7 · [3ad6e36](https://github.com/zautke/abmex-embedder/commit/3ad6e36) fix: count the document prefix in tokens; allow cleanup-only runs
   - 8 · [aa34505](https://github.com/zautke/abmex-embedder/commit/aa34505) docs: changelog entry for 0.1.0
 
-[Unreleased]: https://github.com/zautke/abmex-embedder/compare/v0.0.4...HEAD
+[Unreleased]: https://github.com/zautke/abmex-embedder/compare/v0.0.5...HEAD
+[0.0.5]: https://github.com/zautke/abmex-embedder/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/zautke/abmex-embedder/releases/tag/v0.0.4
 [0.0.3]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.0.2...%40abmex%2Fembedder%400.0.3
 [0.0.2]: https://github.com/zautke/abmex-embedder/compare/%40abmex%2Fembedder%400.1.1...%40abmex%2Fembedder%400.0.2

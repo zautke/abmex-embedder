@@ -117,4 +117,21 @@ describe('embedQuery', () => {
     await expect(second).resolves.toEqual(fakeVector('q', 4));
     expect(model.calls).toHaveLength(2);
   });
+
+  it('a caller sharing an in-flight query is released by its own abort; the request goes on', async () => {
+    const model = fakeModel({ delayMs: 20 });
+    const space = await createSpace(model);
+    const cache = createQueryCache({ max: 5 });
+    const ac = new AbortController();
+    const first = embedQuery(model, space, 'q', cache);
+    let firstDone = false;
+    void first.then(() => { firstDone = true; });
+    const second = embedQuery(model, space, 'q', cache, { signal: ac.signal });
+    ac.abort();
+    await expect(second).rejects.toMatchObject({ name: 'AbortError' });
+    expect(firstDone).toBe(false);
+    await expect(first).resolves.toEqual(fakeVector('q', 4));
+    await expect(embedQuery(model, space, 'q', cache, { signal: ac.signal })).rejects.toMatchObject({ name: 'AbortError' });
+    expect(model.calls).toHaveLength(1);
+  });
 });
