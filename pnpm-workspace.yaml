@@ -1,0 +1,6 @@
+# Dependencies allowed to run install scripts. Anything not listed fails the install.
+allowBuilds:
+  esbuild: true
+minimumReleaseAgeExclude:
+  - '@abmex/ui-v2@0.0.39'
+  - '@abmex/themes@0.0.39'
